@@ -108,8 +108,12 @@ class TicketService
         Helper::tempImageMoveUploadDir($ticket->id, 'ticket-create', null, $customer->id);
 
         if (($attachmentsHashes = Arr::get($data, 'attachments')) && !in_array('file_upload', $disabledFields)) {
+            $uploader = Helper::getCurrentAgent() ?: $customer;
+
             $attachments = Attachment::whereIn('file_hash', $attachmentsHashes)
                 ->where('status', 'in-active')
+                ->whereNull('ticket_id')
+                ->where('person_id', $uploader->id)
                 ->get();
 
             if ($attachments->isEmpty()) {
@@ -175,8 +179,10 @@ class TicketService
             $ticketData['product_source'] = 'local';
         }
 
-        $ticketData['title'] = sanitize_text_field(wp_unslash($ticketData['title']));
-        $ticketData['content'] = wp_specialchars_decode(wp_unslash(wp_kses_post($ticketData['content'])));
+        // Input is already unslashed at the request boundary; sanitize only, so
+        // literal backslashes in the title and body survive.
+        $ticketData['title'] = sanitize_text_field($ticketData['title']);
+        $ticketData['content'] = wp_specialchars_decode(wp_kses_post($ticketData['content']));
 
         if (!empty($ticketData['priority'])) {
             $ticketData['priority'] = sanitize_text_field($ticketData['priority']);
@@ -248,6 +254,10 @@ class TicketService
 
                     $agentResponse->load('attachments');
                 }
+
+                // The outreach email may render {{ticket.content}}, so expose the parsed
+                // body while the hook runs, then restore the log message that gets persisted.
+                $createdTicket->content = $responseContent;
 
                 do_action('fluent_support/agent_initiated_ticket_response', $agentResponse, $createdTicket, $agent);
 

@@ -7,6 +7,7 @@ use FluentSupport\App\Models\Customer;
 use FluentSupport\App\Models\Product;
 use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Services\Blocks\BlockHelper;
+use FluentSupport\App\Services\EmailClaimService;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\TranslationStrings;
 use FluentSupport\App\Vite;
@@ -75,7 +76,9 @@ class CustomerPortalHandler
             }
 
             $this->enqueueScripts();
-            return '<div id="fluent_support_client_app"><h3 class="fs_loading_text">' . __('Loading Customer Portal. Please wait...', 'fluent-support') . '</h3></div>';
+
+            return $this->renderEmailClaimNotice($person)
+                . '<div id="fluent_support_client_app"><h3 class="fs_loading_text">' . __('Loading Customer Portal. Please wait...', 'fluent-support') . '</h3></div>';
         } else {
 
             $businessSettings = Helper::getBusinessSettings();
@@ -100,6 +103,97 @@ class CustomerPortalHandler
 
             return $result;
         }
+    }
+
+    /**
+     * Notice shown above the portal when the customer's support address no
+     * longer matches the address on their WordPress account.
+     *
+     * Rendered server side, outside the element the portal app mounts into, so
+     * it survives the Vue app taking over and needs no asset build.
+     *
+     * @param \FluentSupport\App\Models\Customer|null $customer Already resolved by the caller
+     *
+     * The notice deliberately says nothing about what is waiting on the other
+     * address. Somebody who points their account at an address they do not own
+     * sees this same notice, and a ticket count would tell them whether that
+     * person is a customer here.
+     *
+     * @return string
+     */
+    protected function renderEmailClaimNotice($customer = null)
+    {
+        $html = $this->renderEmailClaimResult();
+
+        // The caller already resolved this record; handing it over keeps the
+        // check free of an extra query on every portal render.
+        $divergence = EmailClaimService::getDivergence($customer);
+
+        if (!$divergence) {
+            return $html;
+        }
+
+        $requestUrl = EmailClaimService::buildRequestUrl();
+
+        if (!$requestUrl) {
+            return $html;
+        }
+
+        $message = sprintf(
+            // translators: 1: address support mail currently goes to, 2: the account's current address
+            __('Support messages are being sent to %1$s, but your account email is now %2$s.', 'fluent-support'),
+            '<strong>' . esc_html($divergence['from']) . '</strong>',
+            '<strong>' . esc_html($divergence['to']) . '</strong>'
+        );
+
+        return $html
+            . '<div class="fs_email_claim_notice" style="border: 1px solid #dcdcde; border-left: 4px solid #2271b1; background: #fff; padding: 12px 16px; margin-bottom: 16px;">'
+            . '<p style="margin: 0 0 8px;">' . wp_kses($message, ['strong' => []]) . '</p>'
+            . '<p style="margin: 0 0 12px; opacity: .8;">' . esc_html__('Confirm the new address to move your support messages and bring across any tickets you opened from it. We will email a link to that address.', 'fluent-support') . '</p>'
+            . '<a class="fs_email_claim_button" style="display: inline-block; background: #2271b1; color: #fff; text-decoration: none; padding: 8px 20px; border-radius: 3px;" href="' . esc_url($requestUrl) . '">'
+            . esc_html__('Send confirmation email', 'fluent-support')
+            . '</a></div>';
+    }
+
+    /**
+     * @return string
+     */
+    protected function renderEmailClaimResult()
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- selects a fixed message to display; performs no action
+        $result = isset($_GET['fs_claim_result']) ? sanitize_key(wp_unslash($_GET['fs_claim_result'])) : '';
+
+        if (!$result) {
+            return '';
+        }
+
+        $user = wp_get_current_user();
+        $accountEmail = $user ? $user->user_email : '';
+
+        $messages = [
+            'sent'         => sprintf(
+                // translators: %s is the email address the confirmation was sent to
+                __('Confirmation email sent to %s. Open the link in that inbox to finish.', 'fluent-support'),
+                $accountEmail
+            ),
+            'confirmed'    => __('Your support email address has been updated.', 'fluent-support'),
+            'throttled'    => __('Too many confirmation emails have been requested for this address. Please try again later.', 'fluent-support'),
+            'expired'      => __('That confirmation link has expired. You can request a new one below.', 'fluent-support'),
+            'stale'        => __('That confirmation link is no longer valid, usually because it was already used or the address changed again. You can request a new one below.', 'fluent-support'),
+            'wrong_account' => __('That confirmation link belongs to a different account. Sign in as that account and open the link again.', 'fluent-support'),
+            'conflict'     => __('Another support profile already uses that address, so it cannot be moved automatically. Please contact support.', 'fluent-support'),
+            'invalid'      => __('That confirmation link could not be read. You can request a new one below.', 'fluent-support'),
+            'send_failed'  => __('We could not send the confirmation email just now. Please try again in a few minutes.', 'fluent-support')
+        ];
+
+        if (empty($messages[$result])) {
+            return '';
+        }
+
+        $isGood = in_array($result, ['sent', 'confirmed'], true);
+
+        return '<div class="fs_email_claim_result" style="border: 1px solid #dcdcde; border-left: 4px solid ' . ($isGood ? '#00a32a' : '#d63638') . '; background: #fff; padding: 12px 16px; margin-bottom: 16px;">'
+            . '<p style="margin: 0;">' . esc_html($messages[$result]) . '</p></div>';
     }
 
     public function hasCustomerPortalAccess()
@@ -198,7 +292,7 @@ class CustomerPortalHandler
             'rest' => $restInfo,
             'nonce' => wp_create_nonce($slug),
             'ticket_statuses' => Helper::ticketStatuses(),
-            'support_products' => Product::select(['id', 'title'])->get(),
+            'support_products' => Product::select(['id', 'title'])->orderedByTitle()->get(),
             'product_field_required' => Helper::isProductRequired(),
             'customer_ticket_priorities' => Helper::customerTicketPriorities(),
             'view_tickets_url' => '#/',
@@ -223,6 +317,21 @@ class CustomerPortalHandler
         } else {
             add_filter('user_can_richedit', '__return_true');
         }
+
+        $reCaptchaSettings = ReCaptchaHandler::getSettings();
+        $data['recaptcha'] = ['enabled' => false];
+
+        if (ReCaptchaHandler::isRecaptchaApplicable('ticket_form', $reCaptchaSettings)) {
+            $recaptchaVersion = $reCaptchaSettings['reCaptcha_version'] ?? 'recaptcha_v2';
+            $siteKey = $reCaptchaSettings['siteKey'] ?? '';
+
+            $data['recaptcha'] = [
+                'enabled' => true,
+                'version' => $recaptchaVersion,
+                'site_key' => $siteKey,
+            ];
+        }
+
         /*
          * Filter customer portal localize javascript data
          *

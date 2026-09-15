@@ -13,6 +13,7 @@ use FluentSupport\App\Models\Person;
 use FluentSupport\App\Modules\Reporting\Reporting;
 use FluentSupport\App\Modules\StatModule;
 use FluentSupport\App\Services\TicketHelper;
+use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\Framework\Support\Arr;
 use Exception;
 
@@ -286,6 +287,7 @@ trait AgentTrait
             ];
 
             $agent->updateMeta('agent_restrictions', $restrictions);
+            AgentTicketAccess::resetCache();
             $agent->restrictions = $restrictions;
         }
 

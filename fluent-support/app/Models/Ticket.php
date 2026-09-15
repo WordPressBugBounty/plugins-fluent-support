@@ -16,6 +16,15 @@ class Ticket extends Model
 
     protected $dates = ['waiting_since'];
 
+    /**
+     * The ticket hash is a bearer credential for the signed public ticket view,
+     * so it must never be serialized into an API response. PHP property access
+     * is unaffected, which is what Helper::getTicketViewSignedUrl() relies on.
+     *
+     * @var array
+     */
+    protected $hidden = ['hash', 'content_hash'];
+
     protected $appends = ['display_ticket_number'];
 
     /**
@@ -69,6 +78,15 @@ class Ticket extends Model
             $model->updated_at = current_time('mysql');
             $model->waiting_since = current_time('mysql');
 
+        });
+
+        static::updating(function ($model) {
+            // A hash handed out for one customer must stop working the moment
+            // the ticket belongs to somebody else, otherwise every link already
+            // emailed for it keeps authorizing read, reply, close and reopen.
+            if ($model->isDirty('customer_id')) {
+                $model->hash = bin2hex(random_bytes(16));
+            }
         });
 
         static::created(function ($model) {
@@ -932,7 +950,7 @@ class Ticket extends Model
             if ($value) {
                 if (in_array($fieldType, $customRenderers) && $rendered) {
                     $value = apply_filters('fluent_support/custom_field_render_' . $fieldType, $value, $scope);
-                } else if ($fieldType == 'checkbox') {
+                } else if (in_array($fieldType, ['checkbox', 'date-range'])) {
                     $value = array_values(array_filter(explode('|', $value)));
                 }
 

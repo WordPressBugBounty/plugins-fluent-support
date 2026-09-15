@@ -660,7 +660,16 @@ class Helper
         // This `get_current_user_id` function is WP function and
         // it returns user id if user is logged in.
         if (get_current_user_id()) { //if user is logged in
-            return Customer::where('user_id', get_current_user_id())->first();
+            // Ordered for the same reason getCurrentPerson() and
+            // Customer::getCustomerFromData() are: the user_id column carries a
+            // plain index, not a unique one, so one account can have more than
+            // one customer record. Without an order the record that wins is
+            // whatever the storage engine returns first, and this helper could
+            // disagree with the other two about which record a request belongs
+            // to.
+            return Customer::where('user_id', get_current_user_id())
+                ->orderBy('id', 'ASC')
+                ->first();
         }
     }
 
@@ -1629,24 +1638,41 @@ class Helper
 
     /**
      * Build a fluentsupport.com upgrade/pricing link tagged with UTM params
-     * per the standard "Upgrade to Pro" link spec (utm_source is always
-     * "fluent-support"; utm_medium reflects free vs pro install).
+     * per the standard "Upgrade to Pro" link spec:
+     *   utm_source  = fluent-support (fixed vocabulary, never the wp.org slug)
+     *   utm_medium  = free_plugin | pro_plugin (acquisition vs cross-sell)
+     *   utm_campaign= upgrade_pro (override via $args['campaign'])
+     *   utm_content = the exact placement, e.g. feature_lock_dropbox, upgrade_page
+     *   utm_term    = plugin version that generated the link
+     *
+     * This is the single source of truth for upgrade URLs. The admin SPA does
+     * not rebuild these client-side; it re-points utm_content on the URL this
+     * method localizes into appVars (see the $upgradeUrl mixin in start.js).
+     *
+     * @param string $content The utm_content placement.
+     * @param array  $args    Optional: 'campaign', 'base_url', plus any utm_* override.
+     * @return string
      */
-    public static function getUpgradeUrl($content, $args = [])
+    public static function getUpgradeUrl($content = 'upgrade_page', $args = [])
     {
         $args = wp_parse_args($args, [
             'campaign' => 'upgrade_pro',
-            'base_url' => 'https://fluentsupport.com/pricing'
+            'base_url' => apply_filters('fluent_support/pro_upgrade_base_url', 'https://fluentsupport.com/pricing'),
         ]);
 
         $params = [
             'utm_source'   => 'fluent-support',
-            'utm_medium'   => defined('FLUENTSUPPORTPRO') ? 'pro_plugin' : 'free_plugin',
+            // Same constant Menu.php uses for appVars.has_pro — keep the two in sync.
+            'utm_medium'   => defined('FLUENTSUPPORTPRO_PLUGIN_VERSION') ? 'pro_plugin' : 'free_plugin',
             'utm_campaign' => $args['campaign'],
             'utm_content'  => $content,
             'utm_term'     => FLUENT_SUPPORT_VERSION,
-            'utm_id'       => ''
         ];
+
+        // Drop any blank params (e.g. a missing version) so they never hit the URL.
+        $params = array_filter($params, function ($value) {
+            return $value !== '' && $value !== null;
+        });
 
         return add_query_arg($params, $args['base_url']);
     }

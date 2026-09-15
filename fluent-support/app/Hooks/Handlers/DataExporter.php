@@ -19,7 +19,9 @@ class DataExporter
         $columns = $request->get('columns', []);
         $columns = is_array($columns) ? array_map('sanitize_text_field', $columns) : [];
         $agents = $request->get('agents', []);
-        $agents = is_array($agents) ? array_map('intval', $agents) : [];
+        // Normalize both caller shapes (array or comma-joined string) before agentSummary()'s explode(',', $agent).
+        $agentIds = is_array($agents) ? $agents : explode(',', (string) $agents);
+        $agents = implode(',', array_filter(array_map('intval', $agentIds)));
         if (empty($columns)) {
             $columns = Helper::getExportOptions();
         }

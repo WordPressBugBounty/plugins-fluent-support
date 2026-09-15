@@ -11,7 +11,9 @@ use FluentSupport\App\Models\Person;
 use FluentSupport\App\Models\Product;
 use FluentSupport\App\Models\TagPivot;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Services\Helper;
+use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\Framework\Database\Orm\Builder;
 use FluentSupport\Framework\Support\Arr;
 use FluentSupport\Framework\Support\DateTime;
@@ -51,6 +53,9 @@ class Reporting
             ->whereBetween('created_at', $this->prepareBetween($frequency, $from, $to))
             ->groupBy($groupBy)
             ->oldest($orderBy);
+
+        // Bound first: a caller-supplied mailbox_id below is not proof of access.
+        (new AgentTicketAccess())->applyMailboxRestrictionScope($query);
 
         //If filter by product or agent or status selected
         if ($filters) {
@@ -108,6 +113,8 @@ class Reporting
             ->groupBy($groupBy)
             ->oldest($orderBy);
 
+        (new AgentTicketAccess())->applyMailboxRestrictionScope($query);
+
         //If filter by product or agent is selected
         if ($filters) {
             if (!empty($filters['product_id'])) {
@@ -149,15 +156,15 @@ class Reporting
 
         list($groupBy, $orderBy) = $this->getGroupAndOrder($frequency);
 
-        $query = Conversation::query()
-            ->select($this->prepareSelect($frequency))
-            ->whereBetween('created_at', $this->prepareBetween($frequency, $from, $to))
-            ->where('conversation_type', 'response')
-            ->whereHas('person', function ($q) {
-                $q->where('person_type', 'agent');
-            })
-            ->groupBy($groupBy)
-            ->oldest($orderBy);
+        $query = (new AgentTicketAccess())->applyMailboxRestrictionScopeViaTicket(
+            Conversation::query()
+                ->select($this->prepareSelect($frequency))
+                ->whereBetween('created_at', $this->prepareBetween($frequency, $from, $to))
+                ->where('conversation_type', 'response')
+                ->whereIn('person_id', Agent::getAgentIds())
+                ->groupBy($groupBy)
+                ->oldest($orderBy)
+        );
 
         if ($filters) {
             if (!empty($filters['person_id'])) {
@@ -188,7 +195,7 @@ class Reporting
 
         list($groupBy, $orderBy) = $this->getGroupAndOrder($frequency);
 
-        $filterColumn = $type."_id";
+        $filterColumn = (!empty($type)) ? $type.'_id' : 'id';
 
         $query = $this->db()->table('fs_tickets')
               ->select($this->prepareSelect($frequency,'created_at','response_count'))
@@ -197,6 +204,8 @@ class Reporting
               ->where($filterColumn, '>', 0)
               ->groupBy($groupBy)
               ->oldest($orderBy);
+
+        (new AgentTicketAccess())->applyMailboxRestrictionScope($query);
 
         if ($filters) {
             if (!empty($filters['product_id'])) {
@@ -211,6 +220,21 @@ class Reporting
         $items = $query->get();
 
         return $this->getResult($period, $items);
+    }
+
+    // One grouped query instead of one per agent; shared by the two summaries.
+    private function interactionCountsByAgent($from, $to, $access)
+    {
+        return $access->applyMailboxRestrictionScopeViaTicket(
+            Conversation::select([
+                $this->db()->raw('person_id as agent_id'),
+                $this->db()->raw('COUNT(DISTINCT ticket_id) as count')
+            ])
+                ->whereIn('person_id', Agent::getAgentIds())
+                ->whereBetween('created_at', [$from, $to])
+                ->where('conversation_type', 'response')
+                ->groupBy('person_id')
+        )->get();
     }
 
     /**
@@ -234,6 +258,8 @@ class Reporting
         $to .= ' 23:59:59';
         $reports = [];
 
+        $access = new AgentTicketAccess();
+
         //Get tickets statistics that are closed
         $resolves = $this->db()->table('fs_tickets')
             ->select([
@@ -242,8 +268,9 @@ class Reporting
             ])
             ->groupBy('agent_id')
             ->where('status', 'closed')
-            ->whereBetween('resolved_at', [$from, $to])
-            ->get();
+            ->whereBetween('resolved_at', [$from, $to]);
+
+        $resolves = $access->applyMailboxRestrictionScope($resolves)->get();
 
         $reports = $this->pushReportData('closed', $resolves, $reports, 'agent_id');
 
@@ -254,33 +281,30 @@ class Reporting
                 'agent_id'
             ])
             ->groupBy('agent_id')
-            ->where('status', '!=', 'closed')
-            ->get();
+            ->where('status', '!=', 'closed');
+
+        $openTickets = $access->applyMailboxRestrictionScope($openTickets)->get();
 
         $reports = $this->pushReportData('opens', $openTickets, $reports, 'agent_id');
         //Get response by agent
-        $responses = Conversation::select([
-            $this->db()->raw('COUNT(id) AS count'),
-            $this->db()->raw('person_id as agent_id'),
-            $this->db()->raw('created_at')
-        ])
-            ->whereHas('person', function ($q) {
-                $q->where('person_type', '=', 'agent');
-            })
-            ->whereBetween('created_at', [$from, $to])
-            ->where('conversation_type', 'response')
-            ->groupBy('agent_id')
-            ->get();
+        $responses = $access->applyMailboxRestrictionScopeViaTicket(
+            Conversation::select([
+                $this->db()->raw('COUNT(id) AS count'),
+                $this->db()->raw('person_id as agent_id'),
+                $this->db()->raw('created_at')
+            ])
+                ->whereIn('person_id', Agent::getAgentIds())
+                ->whereBetween('created_at', [$from, $to])
+                ->where('conversation_type', 'response')
+                ->groupBy('agent_id')
+        )->get();
 
         $reports = $this->pushReportData('responses', $responses, $reports, 'agent_id');
         //Get interactions/responses by individual agents
-        foreach ($responses as $response) {
-            $reports[$response->agent_id]['interactions'] = Conversation::where('person_id', $response->agent_id)
-                ->where('conversation_type', 'response')
-                ->whereBetween('created_at', [$from, $to])
-                ->groupBy('ticket_id')
-                ->get()
-                ->count();
+        foreach ($this->interactionCountsByAgent($from, $to, $access) as $row) {
+            if (isset($reports[$row->agent_id])) {
+                $reports[$row->agent_id]['interactions'] = (int) $row->count;
+            }
         }
 
         $agentIds = array_keys($reports);
@@ -292,17 +316,16 @@ class Reporting
         // get agent feedback statistics
         $agentFeedbackRatingEnabled = Helper::getBusinessSettings('agent_feedback_rating') === 'yes';
         if (defined('FLUENTSUPPORTPRO_PLUGIN_VERSION') && $agentFeedbackRatingEnabled) {
-            $agentConversations = Conversation::select([
-                $this->db()->raw('person_id as agent_id'),
-                $this->db()->raw('GROUP_CONCAT(id) as conversation_ids')
-            ])
-                ->whereIn('person_id', $agentIds)
-                ->whereHas('person', function ($q) {
-                    $q->where('person_type', '=', 'agent');
-                })
-                ->where('conversation_type', 'response')
-                ->groupBy('agent_id')
-                ->get();
+            $agentConversations = $access->applyMailboxRestrictionScopeViaTicket(
+                Conversation::select([
+                    $this->db()->raw('person_id as agent_id'),
+                    $this->db()->raw('GROUP_CONCAT(id) as conversation_ids')
+                ])
+                    ->whereIn('person_id', $agentIds)
+                    ->whereIn('person_id', Agent::getAgentIds())
+                    ->where('conversation_type', 'response')
+                    ->groupBy('agent_id')
+            )->get();
 
             foreach ($agentConversations as $conversation) {
                 $conversationIds = array_map('intval', explode(',', $conversation->conversation_ids));
@@ -331,28 +354,38 @@ class Reporting
             }
         }
 
-        $agents = Agent::select(['id', 'first_name', 'last_name', 'email'])
-            ->whereIn('id', $agentIds)
-            ->get();
+        // Without an explicit agent filter, report on every agent — $reports
+        // only holds the ones with activity in the range, so restricting to its
+        // keys would silently drop agents who simply had a quiet period.
+        $agentsQuery = Agent::select(['id', 'first_name', 'last_name', 'email']);
+
+        if ($agent) {
+            $agentsQuery->whereIn('id', $agentIds);
+        }
+
+        $agents = $agentsQuery->get();
+
+        $reportFields = [
+            'interactions'    => 0,
+            'responses'       => 0,
+            'opens'           => 0,
+            'closed'          => 0,
+            'waiting_tickets' => 0,
+        ];
+
+        $additionalFields = defined('FLUENTSUPPORTPRO_PLUGIN_VERSION') && $agentFeedbackRatingEnabled ? ['likes' => 0, 'dislikes' => 0] : [];
+        $reportFields = $reportFields + $additionalFields;
+
+        // One grouped query instead of one per agent — this summary lists every
+        // agent, so a per-agent call scales with the whole agent table.
+        $waitStats = $this->getWaitStatsByAgents($agents->pluck('id')->toArray());
+        $emptyActiveStat = ['average_waiting' => 0, 'max_waiting' => 0, 'waiting_tickets' => 0];
 
         foreach ($agents as $agent) {
-            $report = NULL;
-            if(isset($reports[$agent->id])) {
-                $reportFields = [
-                    'interactions' => 0,
-                    'responses' => 0,
-                    'opens' => 0,
-                    'closed' => 0,
-                    'waiting_tickets' => 0,
-                ];
-
-                $additionalFields = defined('FLUENTSUPPORTPRO_PLUGIN_VERSION') && $agentFeedbackRatingEnabled ? ['likes' => 0, 'dislikes' => 0] : [];
-                $reportFields = $reportFields + $additionalFields;
-
-                $report = wp_parse_args($reports[$agent->id], $reportFields);
-            }
-            $agent->stats = $report;
-            $agent->active_stat = $this->getActiveStatByAgent($agent->id);
+            $agent->stats = wp_parse_args(isset($reports[$agent->id]) ? $reports[$agent->id] : [], $reportFields);
+            $agent->active_stat = isset($waitStats[$agent->id])
+                ? $this->formatActiveStat($waitStats[$agent->id])
+                : $emptyActiveStat;
         }
         return $agents;
     }
@@ -376,6 +409,8 @@ class Reporting
 
         $groupByField = $type == 'product' ? 'product_id' : 'mailbox_id';
 
+        $access = new AgentTicketAccess();
+
         $resolves = $this->db()->table('fs_tickets')
                          ->select([
                              $this->db()->raw('COUNT(id) AS count'),
@@ -383,8 +418,10 @@ class Reporting
                          ])
                          ->groupBy($groupByField)
                          ->where('status', 'closed')
-                         ->whereBetween('resolved_at', [$from, $to])
-                         ->get();
+                         ->whereBetween('resolved_at', [$from, $to]);
+
+        // Aggregates count tickets too, so the same mailbox boundary applies.
+        $resolves = $access->applyMailboxRestrictionScope($resolves)->get();
 
         $reports = $this->pushReportData('closed', $resolves, $reports, $groupByField);
 
@@ -395,8 +432,9 @@ class Reporting
                             ])
                             ->groupBy($groupByField)
                             ->where('status', '!=', 'closed')
-                            ->whereBetween('created_at', [$from, $to])
-                            ->get();
+                            ->whereBetween('created_at', [$from, $to]);
+
+        $openTickets = $access->applyMailboxRestrictionScope($openTickets)->get();
 
         $reports = $this->pushReportData('opens', $openTickets, $reports, $groupByField);
 
@@ -407,35 +445,31 @@ class Reporting
                 'fs_tickets.' . $groupByField,
             ])
             ->groupBy('fs_tickets.' . $groupByField)
-            ->whereBetween('fs_conversations.created_at', [$from, $to])
-            ->get();
+            ->whereBetween('fs_conversations.created_at', [$from, $to]);
+
+        $responses = $access->applyMailboxRestrictionScope($responses)->get();
 
         $reports = $this->pushReportData('responses', $responses, $reports, $groupByField);
 
-        $ticketIds = $this->db()->table('fs_tickets')
-                          ->select([
-                              $groupByField,
-                              $this->db()->raw('GROUP_CONCAT(id) AS ticket_ids'),
-                          ])
-                          ->where($groupByField, '!=', 0)
-                          ->groupBy($groupByField)
-                          ->get();
+        // Interactions = how many distinct tickets were replied to in the range.
+        // This used to GROUP_CONCAT every ticket id per group and feed them back
+        // in a whereIn, one query per group. group_concat_max_len is 1024 bytes
+        // by default, so any group past ~170 tickets had its id list silently
+        // truncated and the count came out far too low. One grouped
+        // COUNT(DISTINCT) has no such limit and drops the per-group queries.
+        $interactions = $this->db()->table('fs_conversations')
+            ->join('fs_tickets', 'fs_tickets.id', '=', 'fs_conversations.ticket_id')
+            ->select([
+                'fs_tickets.' . $groupByField,
+                $this->db()->raw('COUNT(DISTINCT ' . $tablePrefix . 'fs_conversations.ticket_id) AS count'),
+            ])
+            ->where('fs_conversations.conversation_type', 'response')
+            ->whereBetween('fs_conversations.created_at', [$from, $to])
+            ->groupBy('fs_tickets.' . $groupByField);
 
-        $result = [];
-        foreach ($ticketIds as $item) {
-            $result[$item->{$groupByField}] = explode(',', $item->ticket_ids);
-        }
+        $interactions = $access->applyMailboxRestrictionScope($interactions)->get();
 
-        foreach ($result as $id => $ticketIds) {
-            $interactions = Conversation::whereIn('ticket_id', $ticketIds)
-                ->where('conversation_type', 'response')
-                ->whereBetween('created_at', [$from, $to])
-                ->groupBy('ticket_id')
-                ->get()
-                ->count();
-
-            $reports[$id]['interactions'] = $interactions;
-        }
+        $reports = $this->pushReportData('interactions', $interactions, $reports, $groupByField);
 
         $ids = array_keys($reports);
 
@@ -495,6 +529,8 @@ class Reporting
         // Get per-agent stats using the same queries as agentSummary
         $reports = [];
 
+        $access = new AgentTicketAccess();
+
         $resolves = $this->db()->table('fs_tickets')
             ->select([
                 $this->db()->raw('COUNT(id) AS count'),
@@ -502,8 +538,9 @@ class Reporting
             ])
             ->groupBy('agent_id')
             ->where('status', 'closed')
-            ->whereBetween('resolved_at', [$from, $to])
-            ->get();
+            ->whereBetween('resolved_at', [$from, $to]);
+
+        $resolves = $access->applyMailboxRestrictionScope($resolves)->get();
 
         $reports = $this->pushReportData('closed', $resolves, $reports, 'agent_id');
 
@@ -513,32 +550,29 @@ class Reporting
                 'agent_id'
             ])
             ->groupBy('agent_id')
-            ->where('status', '!=', 'closed')
-            ->get();
+            ->where('status', '!=', 'closed');
+
+        $openTickets = $access->applyMailboxRestrictionScope($openTickets)->get();
 
         $reports = $this->pushReportData('opens', $openTickets, $reports, 'agent_id');
 
-        $responses = Conversation::select([
-            $this->db()->raw('COUNT(id) AS count'),
-            $this->db()->raw('person_id as agent_id'),
-        ])
-            ->whereHas('person', function ($q) {
-                $q->where('person_type', '=', 'agent');
-            })
-            ->whereBetween('created_at', [$from, $to])
-            ->where('conversation_type', 'response')
-            ->groupBy('agent_id')
-            ->get();
+        $responses = $access->applyMailboxRestrictionScopeViaTicket(
+            Conversation::select([
+                $this->db()->raw('COUNT(id) AS count'),
+                $this->db()->raw('person_id as agent_id'),
+            ])
+                ->whereIn('person_id', Agent::getAgentIds())
+                ->whereBetween('created_at', [$from, $to])
+                ->where('conversation_type', 'response')
+                ->groupBy('agent_id')
+        )->get();
 
         $reports = $this->pushReportData('responses', $responses, $reports, 'agent_id');
 
-        foreach ($responses as $response) {
-            $reports[$response->agent_id]['interactions'] = Conversation::where('person_id', $response->agent_id)
-                ->where('conversation_type', 'response')
-                ->whereBetween('created_at', [$from, $to])
-                ->groupBy('ticket_id')
-                ->get()
-                ->count();
+        foreach ($this->interactionCountsByAgent($from, $to, $access) as $row) {
+            if (isset($reports[$row->agent_id])) {
+                $reports[$row->agent_id]['interactions'] = (int) $row->count;
+            }
         }
 
         // Get group -> agent_id mappings
@@ -612,14 +646,23 @@ class Reporting
     /**
      * getActiveStats method will return the statistics for active tickets
      * This method will get the list of open tickets calculate the wait times and return results
+     * @param int|null $productId Narrow to one product's tickets
      * @return array|false
      */
-    public function getActiveStats()
+    public function getActiveStats($productId = null)
     {
         // We will calculate the wait times for open waiting tickets
-        $waitStat = Ticket::waitingOnly()
+        $query = (new AgentTicketAccess())->applyMailboxRestrictionScope(
+            Ticket::waitingOnly()
+        )
             ->where('status', '!=', 'closed')
-            ->whereNotNull('waiting_since')
+            ->whereNotNull('waiting_since');
+
+        if ($productId) {
+            $query->where('product_id', $productId);
+        }
+
+        $waitStat = $query
             ->select([
                 $this->db()->raw('avg(UNIX_TIMESTAMP(waiting_since)) as avg_waiting'),
                 $this->db()->raw('MIN(UNIX_TIMESTAMP(waiting_since)) as max_waiting'),
@@ -658,7 +701,7 @@ class Reporting
      */
     public function getActiveStatByAgent($agentId)
     {
-        $waitStat = Ticket::waitingOnly()
+        $waitStat = (new AgentTicketAccess())->applyMailboxRestrictionScope(Ticket::waitingOnly())
             ->where('status', '!=', 'closed')
             ->whereNotNull('waiting_since')
             ->where('agent_id', $agentId)
@@ -673,6 +716,43 @@ class Reporting
             return false;
         }
 
+        return $this->formatActiveStat($waitStat);
+    }
+
+    /**
+     * getWaitStatsByAgents is the batched form of getActiveStatByAgent's aggregate, keyed by agent id
+     * Agents with no waiting tickets get no row, so callers supply the zeroed default
+     * @param array $agentIds
+     * @return \FluentSupport\Framework\Database\Orm\Collection|array
+     */
+    public function getWaitStatsByAgents($agentIds)
+    {
+        if (empty($agentIds)) {
+            return [];
+        }
+
+        return (new AgentTicketAccess())->applyMailboxRestrictionScope(Ticket::waitingOnly())
+            ->where('status', '!=', 'closed')
+            ->whereNotNull('waiting_since')
+            ->whereIn('agent_id', $agentIds)
+            ->select([
+                'agent_id',
+                $this->db()->raw('avg(UNIX_TIMESTAMP(waiting_since)) as avg_waiting'),
+                $this->db()->raw('MIN(UNIX_TIMESTAMP(waiting_since)) as max_waiting'),
+                $this->db()->raw('COUNT(*) as total_tickets')
+            ])
+            ->groupBy('agent_id')
+            ->get()
+            ->keyBy('agent_id');
+    }
+
+    /**
+     * formatActiveStat converts a waiting-ticket aggregate row into the display shape
+     * @param $waitStat
+     * @return array
+     */
+    private function formatActiveStat($waitStat)
+    {
         $waitStat->avg_waiting = intval($waitStat->avg_waiting);
         if($waitStat->avg_waiting > 0) {
             $waitSeconds = time() -  $waitStat->avg_waiting;
@@ -706,7 +786,7 @@ class Reporting
         }
     }
 
-    public function getTicketStats($from, $to)
+    public function getTicketStats($from, $to, $productId = null)
     {
         global $wpdb;
 
@@ -719,6 +799,20 @@ class Reporting
             $whereClause = 'WHERE created_at BETWEEN %s AND %s';
             $queryParams[] = $start_date;
             $queryParams[] = $end_date;
+        }
+
+        if ($productId) {
+            $whereClause .= ($whereClause ? ' AND ' : 'WHERE ') . 'product_id = %d';
+            $queryParams[] = intval($productId);
+        }
+
+        // Raw SQL, so the query-builder helper cannot be used.
+        $restrictedMailboxIds = PermissionManager::getRestrictedMailboxIds();
+
+        if ($restrictedMailboxIds) {
+            $restrictedList = implode(',', array_map('intval', $restrictedMailboxIds));
+            $whereClause .= ($whereClause ? ' AND ' : 'WHERE ')
+                . "(mailbox_id NOT IN ({$restrictedList}) OR mailbox_id IS NULL)";
         }
 
         // SQL query to count tickets by day of week and hour within the specified date range.
@@ -766,7 +860,7 @@ class Reporting
         return $report;
     }
 
-    public function getResponseStats($from, $to, $reportType, $agentId = null)
+    public function getResponseStats($from, $to, $reportType, $agentId = null, $productId = null)
     {
         global $wpdb;
 
@@ -784,6 +878,25 @@ class Reporting
         if ($agentId) {
             $whereClause .= ' AND c.person_id = %d';
             $queryParams[] = intval($agentId);
+        }
+
+        // As getTicketStats(), but reaching the mailbox and product through the parent ticket.
+        $ticketConditions = [];
+        $restrictedMailboxIds = PermissionManager::getRestrictedMailboxIds();
+
+        if ($restrictedMailboxIds) {
+            $restrictedList = implode(',', array_map('intval', $restrictedMailboxIds));
+            $ticketConditions[] = "(t.mailbox_id NOT IN ({$restrictedList}) OR t.mailbox_id IS NULL)";
+        }
+
+        if ($productId) {
+            $ticketConditions[] = 't.product_id = %d';
+            $queryParams[] = intval($productId);
+        }
+
+        if ($ticketConditions) {
+            $whereClause .= " AND EXISTS (SELECT 1 FROM {$wpdb->prefix}fs_tickets t"
+                . " WHERE t.id = c.ticket_id AND " . implode(' AND ', $ticketConditions) . ')';
         }
 
         // SQL query to count customer responses by day of week and hour within the specified date range
@@ -832,7 +945,9 @@ class Reporting
 
     public function getTicketResponseStats($from, $to, $filter)
     {
-        $query = Conversation::query()
+        $query = (new AgentTicketAccess())->applyMailboxRestrictionScopeViaTicket(
+            Conversation::query()
+        )
             ->select('id', 'ticket_id', 'person_id', 'created_at', 'content')
             ->addSelect([
                 'person_type' => Person::select('person_type')

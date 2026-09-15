@@ -79,6 +79,10 @@ if ( defined( 'WP_CLI' ) && WP_CLI ) {
 
 // Action will be triggered when a support customer update their profile in wp
 $app->addAction('profile_update', '\FluentSupport\App\Services\ProfileInfoService@onWPProfileUpdate', 10, 3);
+
+// Bind unlinked customer rows to a WordPress account at registration time. This
+// is the only automatic binding left: an email change alone never claims a row.
+$app->addAction('user_register', '\FluentSupport\App\Services\ProfileInfoService@onWPUserRegister', 10, 1);
 $app->addAction('wp_ajax_fs_export_agent_report', 'FluentSupport\App\Hooks\Handlers\DataExporter@exportReport');
 
 // LiteSpeed Cache ESI mode enabled issue fixed

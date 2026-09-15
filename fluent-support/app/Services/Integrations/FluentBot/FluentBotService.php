@@ -41,6 +41,11 @@ class FluentBotService
         return (new FluentBotHelper())->getChatMessages($chatId, $productId, $cursor);
     }
 
+    public function resumeChatStream($chatId, $productId = null)
+    {
+        return (new FluentBotHelper())->resumeChatStream($chatId, $productId);
+    }
+
     public function getCustomPresets(): array
     {
         return (new FluentBotHelper())->getCustomPresets();

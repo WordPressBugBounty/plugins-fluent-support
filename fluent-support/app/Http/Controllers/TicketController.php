@@ -67,7 +67,7 @@ class TicketController extends Controller
             $maxFileSize = absint($businessSettings['max_file_size']);
 
             $portalSettings = [
-                'support_products'           => \FluentSupport\App\Models\Product::select(['id', 'title'])->get(),
+                'support_products'           => \FluentSupport\App\Models\Product::select(['id', 'title'])->orderedByTitle()->get(),
                 'customer_ticket_priorities' => Helper::customerTicketPriorities(),
                 'has_file_upload'            => !!Helper::ticketAcceptedFileMiles(),
                 'has_rich_text_editor'       => true,
@@ -884,7 +884,7 @@ class TicketController extends Controller
             $propName = $request->getSafe('prop_name', 'sanitize_text_field');
             $propValue = $request->getSafe('prop_value', 'sanitize_text_field');
 
-            // FS-SEC-007: this generic endpoint may only touch a fixed set of
+            // This generic endpoint may only touch a fixed set of
             // ticket columns. Previously prop_name was assigned straight onto the
             // model ($ticket->{$propName} = $propValue), letting a caller rewrite
             // ownership, mailbox, privacy, hash, serial_number, created_by and
@@ -963,7 +963,7 @@ class TicketController extends Controller
      * This mirrors exactly what the admin UI edits (agent, title, mailbox,
      * product, status and the two priority fields). Ownership, audit,
      * public-identifier and other sensitive columns are intentionally absent
-     * and must go through their dedicated workflows (FS-SEC-007).
+     * and must go through their dedicated workflows.
      *
      * @return array
      */
@@ -984,7 +984,7 @@ class TicketController extends Controller
      * Validate and normalize a single ticket-property update. Each allowlisted
      * property is checked against its own value domain and capability, so a
      * caller can neither set an out-of-range value nor perform a change the UI
-     * gates behind a stronger permission (FS-SEC-007).
+     * gates behind a stronger permission.
      *
      * @param Ticket $ticket
      * @param string $propName  Already confirmed to be in the allowlist.
@@ -1020,6 +1020,14 @@ class TicketController extends Controller
                 if (!in_array($propValue, $allowedStatuses, true)) {
                     throw new \Exception(esc_html__('Invalid ticket status.', 'fluent-support'), 422);
                 }
+
+                // This route only assigns the column and saves, so closing or
+                // reopening here would skip TicketService's closure fields, hooks and cleanup.
+                // Use closeTicket() / reOpenTicket(); the status dropdown already does.
+                if ($propValue === 'closed' || $ticket->status === 'closed') {
+                    throw new \Exception(esc_html__('Closing or reopening a ticket must use the dedicated close and re-open actions.', 'fluent-support'), 422);
+                }
+
                 return $propValue;
 
             case 'priority':
@@ -1550,7 +1558,9 @@ class TicketController extends Controller
                 );
             }
 
-            $content = wp_unslash(wp_kses_post($request->getSafe('content', 'wp_kses_post')));
+            // Request input is already unslashed at the boundary; unslashing again
+            // would strip literal backslashes out of the edited reply.
+            $content = wp_kses_post($request->getSafe('content', 'wp_kses_post'));
             $response->content = $content;
 
             if ($isDraft && !$isAuthor && $canApproveDraft) {
@@ -1594,7 +1604,7 @@ class TicketController extends Controller
                 $ticket,
                 $response,
                 $person,
-                wp_unslash(wp_kses_post($request->getSafe('content', 'wp_kses_post')))
+                wp_kses_post($request->getSafe('content', 'wp_kses_post'))
             );
 
             return [

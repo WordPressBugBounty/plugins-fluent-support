@@ -15,7 +15,7 @@ class AgentTicketPolicy extends Policy
      * returns $_SERVER['REQUEST_METHOD'] raw. WordPress dispatches on the
      * `?_method=` / `X-HTTP-Method-Override` value but leaves the raw server
      * value alone, so reading it here let a view-only agent run a write handler
-     * under the read capability (FS-SEC-025).
+     * under the read capability.
      *
      * @param \FluentSupport\Framework\Request\Request $request
      * @return Boolean
@@ -53,7 +53,9 @@ class AgentTicketPolicy extends Policy
 
     /**
      * Bulk actions: delete requires fst_delete_tickets plus manage permission
-     * (mirroring deleteTicket), others require manage permission.
+     * (mirroring deleteTicket); assign_agent and assign_agent_group both write
+     * ticket->agent_id so both require fst_assign_agents (mirroring the
+     * single-ticket agent_id path); others require manage permission.
      */
     public function doBulkActions(Request $request)
     {
@@ -61,6 +63,11 @@ class AgentTicketPolicy extends Policy
 
         if ($action === 'delete_tickets') {
             return PermissionManager::currentUserCan('fst_delete_tickets')
+                && PermissionManager::canManageTickets();
+        }
+
+        if ($action === 'assign_agent' || $action === 'assign_agent_group') {
+            return PermissionManager::currentUserCan('fst_assign_agents')
                 && PermissionManager::canManageTickets();
         }
 

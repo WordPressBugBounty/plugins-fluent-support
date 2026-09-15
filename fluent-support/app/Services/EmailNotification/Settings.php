@@ -72,6 +72,12 @@ class Settings
             if (isset($settings['min_serial_number'])) {
                 $settings['min_serial_number'] = max(1, (int) $settings['min_serial_number']);
             }
+            // The frontend only ever offers 3/7/15 — reject anything else
+            // (a tampered request, or a stale/unexpected value) back to the
+            // 15-day default rather than trusting the submitted value as-is.
+            if (isset($settings['report_snapshot_retention']) && !in_array($settings['report_snapshot_retention'], ['3', '7', '15'], true)) {
+                $settings['report_snapshot_retention'] = '15';
+            }
         }
 
         if ($settingsKey == 'global_business_settings' && !empty($settings['agent_time_tracking'])) {
@@ -122,6 +128,7 @@ class Settings
             'ticket_prefix'        => '',
             'min_serial_number'    => 1,
             'enable_fluent_booking_integration' => 'no',
+            'report_snapshot_retention' => '15',
         ];
 
         //Get default/existing settings from database using the key global_business_settings
@@ -358,6 +365,17 @@ class Settings
                     'operator'   => '=',
                     'value'      => 'yes'
                 ]
+            ],
+            'report_snapshot_retention' => [
+                'wrapper_class' => '',
+                'type'          => 'input-radio',
+                'label'         => __('Snapshot Retention', 'fluent-support'),
+                'options'       => [
+                    ['id' => '3', 'label' => __('3 days', 'fluent-support')],
+                    ['id' => '7', 'label' => __('7 days', 'fluent-support')],
+                    ['id' => '15', 'label' => __('15 days', 'fluent-support')],
+                ],
+                'inline_help'   => __('Advanced Reports saves a snapshot of each report every 6 hours. Snapshots older than this many days are automatically deleted.', 'fluent-support'),
             ]
         ];
         if (defined('FLUENT_BOOKING_VERSION')) {

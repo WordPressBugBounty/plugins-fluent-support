@@ -135,7 +135,7 @@ class EmailNotificationHandler
             $ticket->load('customer');
             $customer = $ticket->customer;
 
-            if ($customer->status == 'inactive') {
+            if (!$customer->canReceiveNotifications()) {
                 return false;
             }
 
@@ -201,7 +201,7 @@ class EmailNotificationHandler
             $ticket->load('customer');
             $customer = $ticket->customer;
 
-            if ($customer->status == 'inactive') {
+            if (!$customer->canReceiveNotifications()) {
                 return false;
             }
 
@@ -418,7 +418,7 @@ class EmailNotificationHandler
             $ticket->load('customer');
             $customer = $ticket->customer;
 
-            if ($customer->status == 'inactive') {
+            if (!$customer->canReceiveNotifications()) {
                 return false;
             }
 

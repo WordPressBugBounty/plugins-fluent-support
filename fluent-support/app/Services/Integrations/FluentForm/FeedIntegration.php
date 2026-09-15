@@ -303,8 +303,9 @@ class FeedIntegration extends IntegrationManagerController
         $ticketData = [
             'product_source' => 'local',
             'mailbox_id' => Arr::get($data, 'list_id'),
-            'title' => sanitize_text_field(wp_unslash(Arr::get($data, 'ticket_title'))),
-            'content' => wp_unslash(wp_kses_post(Arr::get($data, 'ticket_content'))),
+            // Feed settings and entry values are stored unslashed, so sanitize only.
+            'title' => sanitize_text_field(Arr::get($data, 'ticket_title')),
+            'content' => wp_kses_post(Arr::get($data, 'ticket_content')),
             'attachments' => sanitize_text_field(Arr::get($data, 'ticket_attachments')),
             'client_priority' => strtolower(sanitize_text_field(Arr::get($data, 'client_priority', ''))),
             'priority' => strtolower(sanitize_text_field(Arr::get($data, 'client_priority', ''))),
@@ -481,11 +482,11 @@ class FeedIntegration extends IntegrationManagerController
     {
         $customer = Customer::where('email', $customerEmail)->first();
 
-        if('inactive' == $customer->status || !$customer->status) {
-            return true;
+        if (!$customer) {
+            return false;
         }
 
-        return false;
+        return $customer->isBlocked();
     }
 
 }

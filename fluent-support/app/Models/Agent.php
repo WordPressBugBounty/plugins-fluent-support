@@ -27,6 +27,24 @@ class Agent extends Person
         return $this->searchable;
     }
 
+    /**
+     * Agent ids, resolved once per request. Reporting filters on this list
+     * rather than whereHas('person', ...), which drove those queries off
+     * fs_persons (no person_type index) and cost them their date range.
+     *
+     * @return array
+     */
+    public static function getAgentIds()
+    {
+        static $agentIds = null;
+
+        if (is_null($agentIds)) {
+            $agentIds = array_map('intval', static::query()->pluck('id')->all());
+        }
+
+        return $agentIds;
+    }
+
     public static function boot()
     {
         parent::boot();

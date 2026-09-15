@@ -149,8 +149,13 @@ class TwoFaHandler
             ], 429);
         }
 
+        // created_at is a current_time('mysql') string (gmdate() on a current_time('timestamp')
+        // basis, always UTC-equivalent since WP resets the runtime timezone to UTC on every
+        // request), so it must be parsed back as UTC here - otherwise strtotime() would silently
+        // reinterpret it under whatever timezone a plugin/theme may have switched to via
+        // date_default_timezone_set() without restoring it, causing false expiry (or non-expiry)
         $createdAt = $logHash['created_at'] ?? '';
-        if (($createdAt && strtotime($createdAt) < current_time('timestamp') - self::CODE_TTL_SECONDS) || ($logHash['used_count'] ?? 0) > 5 || ($logHash['status'] ?? '') != 'issued') {
+        if (($createdAt && strtotime($createdAt . ' UTC') < current_time('timestamp') - self::CODE_TTL_SECONDS) || ($logHash['used_count'] ?? 0) > 5 || ($logHash['status'] ?? '') != 'issued') {
             wp_send_json([
                 'message' => __('Sorry, your login code has been expired. Please try to login again', 'fluent-support')
             ], 423);

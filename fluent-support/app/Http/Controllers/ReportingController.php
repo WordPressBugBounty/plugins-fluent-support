@@ -7,6 +7,7 @@ use FluentSupport\App\Modules\StatModule;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Http\Request\Request;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\App\Models\Conversation;
 use FluentSupport\App\Models\TagPivot;
 
@@ -19,7 +20,7 @@ use FluentSupport\App\Models\TagPivot;
  */
 class ReportingController extends Controller
 {
-    private static function getSanitizedDateRange(Request $request)
+    public static function getSanitizedDateRange(Request $request)
     {
         $dateRange = $request->get('date_range', []);
 
@@ -41,7 +42,7 @@ class ReportingController extends Controller
         return ['', ''];
     }
 
-    private static function getAgentIdsForGroup(Request $request)
+    public static function getAgentIdsForGroup(Request $request)
     {
         $groupId = $request->getSafe('agent_group_id', 'intval');
         if (!$groupId) {
@@ -54,19 +55,6 @@ class ReportingController extends Controller
             ->toArray();
     }
 
-    /**
-     * getOverallReports method will return the overall statistics of all ticket by ticket statuses
-     * The response will have an array with ticket number by ticket status
-     * @param Request $request
-     * @return array
-     */
-    public function getOverallReports(Request $request)
-    {
-        return [
-            'overall_reports' => StatModule::getOverAllStats()
-        ];
-    }
-
     public function getActiveTicketsByProduct()
     {
         return [
@@ -75,124 +63,10 @@ class ReportingController extends Controller
     }
 
     /**
-     * getTicketsChart method will generate statistics for all tickets within a date range and return ticket number by date
-     * @param Request $request
-     * @param Reporting $reporting
-     * @return array
-     */
-    public function getTicketsChart(Request $request, Reporting $reporting)
-    {
-        list($from, $to) = self::getSanitizedDateRange($request);
-
-        $filter = [
-            'agent_id' => $request->getSafe('agent_id', 'intval') ?: null,
-            'product_id' => $request->getSafe('product_id', 'intval') ?: null,
-            'mailbox_id' => $request->getSafe('mailbox_id', 'intval') ?: null,
-        ];
-
-        $agentIds = self::getAgentIdsForGroup($request);
-        if ($agentIds !== null) {
-            $filter['agent_ids'] = $agentIds;
-        }
-
-        $stats = $reporting->getTicketsGrowth($from, $to, $filter);
-
-        return [
-            'stats' => $stats
-        ];
-    }
-
-    /**
-     * getResolveChart method will generate statistics for closed tickets within a date range and return ticket number by date
-     * @param Request $request
-     * @param Reporting $reporting
-     * @return array
-     */
-    public function getResolveChart(Request $request, Reporting $reporting): array
-    {
-        $type = $request->getSafe('type', 'sanitize_text_field');
-        list($from, $to) = self::getSanitizedDateRange($request);
-
-        $filter = [
-            'agent_id' => $request->getSafe('agent_id', 'intval') ?: null,
-            'product_id' => $request->getSafe('product_id', 'intval') ?: null,
-            'mailbox_id' => $request->getSafe('mailbox_id', 'intval') ?: null,
-        ];
-
-        $agentIds = self::getAgentIdsForGroup($request);
-        if ($agentIds !== null) {
-            $filter['agent_ids'] = $agentIds;
-        }
-
-        $stats = $reporting->getTicketResolveGrowth($from, $to, $filter,$type);
-
-        return [
-            'stats' => $stats
-        ];
-    }
-
-    /**
-     * getResponseChart method will generate response statistics for ticket by date range
-     * @param Request $request
-     * @param Reporting $reporting
-     * @return array
-     */
-    public function getResponseChart(Request $request, Reporting $reporting)
-    {
-        list($from, $to) = self::getSanitizedDateRange($request);
-        $filter = [];
-
-        if ($person_id = $request->getSafe('agent_id', 'intval')) {
-            $filter['person_id'] = $person_id;
-        }
-
-        $agentIds = self::getAgentIdsForGroup($request);
-        if ($agentIds !== null) {
-            $filter['person_ids'] = $agentIds;
-        }
-
-        $stats = $reporting->getResponseGrowth($from, $to, $filter);
-
-        return [
-            'stats' => $stats
-        ];
-    }
-
-    /**
-     * getAgentsSummary method will generate summary for agent
-     * This method will count closed tickets, open tickets, responses/interactions with ticket by agent within a date range
-     * @param Request $request
-     * @param Reporting $reporting
-     * @return array
-     */
-    public function getAgentsSummary(Request $request, Reporting $reporting)
-    {
-        return [
-          'summary' =>  $reporting->agentSummary($request->getSafe('from', 'sanitize_text_field'), $request->getSafe('to', 'sanitize_text_field'))
-        ];
-    }
-
-    /**
      * getAgentOverallReports method will return the overall statistics report for logged-in agent
      * @param Request $request
      * @return array
      */
-    /**
-     * getAgentGroupsSummary method will generate summary aggregated by agent group
-     * @param Request $request
-     * @param Reporting $reporting
-     * @return array
-     */
-    public function getAgentGroupsSummary(Request $request, Reporting $reporting)
-    {
-        return [
-            'summary' => $reporting->agentGroupSummary(
-                $request->getSafe('from', 'sanitize_text_field'),
-                $request->getSafe('to', 'sanitize_text_field')
-            )
-        ];
-    }
-
     public function getAgentOverallReports(Request $request): array
     {
         $agent =  Helper::getAgentByUserId(get_current_user_id());
@@ -200,58 +74,6 @@ class ReportingController extends Controller
         return [
             'overall_reports' => StatModule::getAgentOverallStats($agent->id),
             'today_reports' => StatModule::getTodayStats($agent->id)
-        ];
-    }
-
-    /**
-     * getResponseGrowthChart method will generate response statistics for ticket by date range for product or mailbox
-     * @param Request $request
-     * @param Reporting $reporting
-     * @return array
-     */
-    public function getResponseGrowthChart(Request $request, Reporting $reporting): array
-    {
-        $type = $request->getSafe('type', 'sanitize_text_field');
-        list($from, $to) = self::getSanitizedDateRange($request);
-
-        $filter = [
-            'product_id' => $request->getSafe('product_id', 'intval') ?: null,
-            'mailbox_id' => $request->getSafe('mailbox_id', 'intval') ?: null,
-        ];
-
-        $stats = $reporting->getResponseGrowthChart($from, $to, $filter,$type);
-
-        return [
-            'stats' => $stats
-        ];
-    }
-
-    /**
-     * getProductsSummary method will generate summary for product
-     * This method will count closed tickets, open tickets, responses, interactions with ticket by agent within a date range
-     * @param Request $request
-     * @param Reporting $reporting
-     * @return array
-     */
-    public function getProductsSummary(Request $request, Reporting $reporting): array
-    {
-        return [
-            'summary' =>  $reporting->getSummary('product',$request->getSafe('from', 'sanitize_text_field'), $request->getSafe('to', 'sanitize_text_field'))
-        ];
-
-    }
-
-    /**
-     * getMailBoxesSummary method will generate summary for mailbox
-     * This method will count closed tickets, open tickets, responses, interactions with ticket by agent within a date range
-     * @param Request $request
-     * @param Reporting $reporting
-     * @return array
-     */
-    public function getMailBoxesSummary(Request $request, Reporting $reporting): array
-    {
-        return [
-            'summary' =>  $reporting->getSummary('mailbox',$request->getSafe('from', 'sanitize_text_field'), $request->getSafe('to', 'sanitize_text_field'))
         ];
     }
 
@@ -304,35 +126,6 @@ class ReportingController extends Controller
         ];
     }
 
-    public function dayTimeStats(Reporting $reporting, Request $request)
-    {
-        list($from, $to) = self::getSanitizedDateRange($request);
-
-        $filter = [
-            'report_type' => $request->getSafe('report_type', 'sanitize_text_field') ?: null,
-            'agent_id' => $request->getSafe('agent_id', 'intval') ?: null,
-        ];
-
-        $results = $reporting->getQueryResults($from, $to, $filter);
-
-        return $this->send([
-            'stats' => $results
-        ]);
-    }
-
-    public function ticketResponseStats(Reporting $reporting, Request $request)
-    {
-
-        list($from, $to) = self::getSanitizedDateRange($request);
-
-        $filter = [
-            'person_type' => $request->getSafe('person_type', 'sanitize_text_field') ?: null,
-            'person_id' => $request->getSafe('person_id', 'intval') ?: null,
-        ];
-
-        return $reporting->getTicketResponseStats($from, $to, $filter);
-    }
-
     /**
      * getStats method will return statistics similar to getOverallReports but with filters
      * Returns: New Tickets, Active Tickets, Closed Tickets, and Responses
@@ -353,7 +146,11 @@ class ReportingController extends Controller
 
         $agentIds = self::getAgentIdsForGroup($request);
 
-        $baseQuery = Ticket::query();
+        $access = new AgentTicketAccess();
+
+        // Bound first: a caller-supplied mailbox_id below is not proof of access.
+        $baseQuery = $access->applyMailboxRestrictionScope(Ticket::query());
+
         foreach ($filters as $field => $value) {
             if ($value) {
                 $baseQuery->where($field, $value);
@@ -389,7 +186,9 @@ class ReportingController extends Controller
         $applyDateRange($openQuery);
         $openTickets = $openQuery->count();
 
-        $responsesQuery = Conversation::query()->where('conversation_type', 'response');
+        $responsesQuery = $access->applyMailboxRestrictionScopeViaTicket(
+            Conversation::query()->where('conversation_type', 'response')
+        );
 
         if (array_filter($filters) || $agentIds !== null) {
             $responsesQuery->whereHas('ticket', function ($q) use ($filters, $agentIds) {
@@ -410,9 +209,11 @@ class ReportingController extends Controller
         $agentId = $filters['agent_id'];
 
         if ($agentId) {
-            $repliesQuery = Conversation::query()
-                ->where('person_id', $agentId)
-                ->where('conversation_type', 'response');
+            $repliesQuery = $access->applyMailboxRestrictionScopeViaTicket(
+                Conversation::query()
+                    ->where('person_id', $agentId)
+                    ->where('conversation_type', 'response')
+            );
 
             $applyDateRange($repliesQuery, 'created_at');
             $totalReplies = $repliesQuery->count();

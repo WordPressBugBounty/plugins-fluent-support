@@ -122,7 +122,8 @@ class CreateTicketAction extends BaseAction
 
         $ticketData = [
             'title'   => substr(sanitize_text_field($emailSubject), 0, 192),
-            'content' => wp_unslash(wp_kses_post($emailBody)),
+            // Funnel settings are stored unslashed, so sanitize only.
+            'content' => wp_kses_post($emailBody),
             'source'  => 'fluent-crm'
         ];
 

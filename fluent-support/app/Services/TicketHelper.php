@@ -335,7 +335,7 @@ class TicketHelper
             'admin_priorities'           => Helper::adminTicketPriorities(),
             'enable_draft_mode'          => Helper::getBusinessSettings('enable_draft_mode', 'no'),
             'max_file_upload'            => Helper::getBusinessSettings('max_file_upload', 3),
-            'support_products'           => Product::select(['id', 'title'])->get(),
+            'support_products'           => Product::select(['id', 'title'])->orderedByTitle()->get(),
             'ticket_tags'                => TicketTag::select(['id', 'title'])->get()->toArray(),
             'mailboxes'                  => MailBox::getAccessibleBoxes(),
             'ticket_statuses'            => Helper::ticketStatuses(),

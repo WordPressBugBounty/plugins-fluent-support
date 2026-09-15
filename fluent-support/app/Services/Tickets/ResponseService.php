@@ -40,7 +40,12 @@ class ResponseService
 
         $convoType = Arr::get($data, 'conversation_type', 'response');
 
-        $content = wp_unslash(wp_kses_post($data['content']));
+        // Request input is unslashed once at the boundary (the framework Request
+        // cleaner for web requests, WP core for REST params), and API, MCP and
+        // webhook callers pass decoded JSON that was never slashed. Sanitize only:
+        // unslashing again would strip literal backslashes out of Windows paths,
+        // regexes, JSON and shell snippets.
+        $content = wp_kses_post($data['content']);
         $resetWaitingSince = apply_filters('fluent_support/reset_waiting_since', true, $content);
         $content = apply_filters('fluent_support/response_content_before_use_anywhere', $content);
         $response = [

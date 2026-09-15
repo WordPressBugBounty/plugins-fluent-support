@@ -60,15 +60,20 @@ class TicketAccessGuard
     /**
      * Assert that $targetAgent is not restricted from the mailbox of $ticket.
      * Returns WP_Error on failure, null on success.
+     *
+     * @param int|null $mailboxId Destination mailbox when the ticket is being
+     *                            moved; null checks the one it sits in now.
      */
-    public static function assertAssignableAgent(Ticket $ticket, Agent $targetAgent)
+    public static function assertAssignableAgent(Ticket $ticket, Agent $targetAgent, $mailboxId = null)
     {
         $meta            = $targetAgent->getMeta('agent_restrictions');
         $agentRestricted = (!empty($meta['businessBoxRestrictions']) && !empty($meta['restrictedBusinessBoxes']))
             ? $meta['restrictedBusinessBoxes']
             : [];
 
-        if ($agentRestricted && in_array((int) $ticket->mailbox_id, array_map('intval', $agentRestricted), true)) {
+        $checkMailboxId = $mailboxId === null ? (int) $ticket->mailbox_id : (int) $mailboxId;
+
+        if ($agentRestricted && in_array($checkMailboxId, array_map('intval', $agentRestricted), true)) {
             return MCPHelper::error('forbidden', __("That agent is restricted from this ticket's mailbox", 'fluent-support'));
         }
 

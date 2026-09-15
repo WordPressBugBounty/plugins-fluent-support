@@ -19,6 +19,11 @@ use FluentSupport\Framework\Support\Arr;
 class CustomerController extends Controller
 {
     /**
+     * Maximum number of customers accepted by a single bulk-delete request.
+     */
+    const BULK_DELETE_LIMIT = 100;
+
+    /**
      * index method will return the list of customers
      * @param Request $request
      * @param Customer $customer
@@ -223,8 +228,12 @@ class CustomerController extends Controller
             return $id > 0;
         });
 
+        $customerIds = array_values(array_unique($customerIds));
+
+        // Each id fans out into a full cascade delete (tickets, conversations,
+        // attachments), so an unbounded batch means an unbounded request.
         $this->validate(['customer_ids' => $customerIds], [
-            'customer_ids' => 'required|array|min:1',
+            'customer_ids' => 'required|array|min:1|max:' . self::BULK_DELETE_LIMIT,
             'customer_ids.*' => 'required|integer|exists:fs_persons,id'
         ]);
 
@@ -253,13 +262,17 @@ class CustomerController extends Controller
     /**
      * resetAvatar method will restore a customer avatar
      * For a successful upload it's required to send file object, customer id and the user type(customer)
-     * @param Request $request
-     * @param $id
+     *
+     * No Customer type-hint here: route-model binding resolves inside the
+     * permission callback, before any policy runs, which lets unauthenticated
+     * callers probe customer ID existence (FS-PERM-001). Resolve after auth.
+     * @param int|string $customer
      * @return array
      */
-    public function resetAvatar(Customer $customer)
+    public function resetAvatar($customer)
     {
         try {
+            $customer = Customer::findOrFail((int) $customer);
             $customer->restoreAvatar();
 
             return [
@@ -277,8 +290,8 @@ class CustomerController extends Controller
         $search = trim($request->getSafe('search', 'sanitize_text_field'));
 
         // '*' is a WP_User_Query wildcard and survives sanitize_text_field, so a
-        // lone '*' would list every user on the site (FS-SEC-014). Stripping it
-        // leaves WP_User_Query doing an exact match.
+        // lone '*' would list every user on the site. Stripping it leaves
+        // WP_User_Query doing an exact match.
         $search = trim(str_replace('*', '', $search));
 
         if (!$search) {

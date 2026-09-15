@@ -30,7 +30,7 @@ class AbilityGuard
             'fluent-support/close-ticket'         => ['any_of' => self::MANAGE_TICKET_CAPS],
             'fluent-support/reopen-ticket'        => ['any_of' => self::MANAGE_TICKET_CAPS],
             'fluent-support/update-ticket'        => ['any_of' => self::MANAGE_TICKET_CAPS],
-            'fluent-support/delete-ticket'        => ['any_of' => ['fst_delete_tickets']],
+            'fluent-support/delete-ticket'        => ['any_of' => self::MANAGE_TICKET_CAPS, 'all_of' => ['fst_delete_tickets']],
             'fluent-support/get-ticket-activity'  => ['any_of' => ['fst_view_tickets']],
             'fluent-support/merge-tickets'        => ['any_of' => ['fst_merge_tickets']],
             'fluent-support/add-internal-note'    => ['any_of' => self::MANAGE_TICKET_CAPS],

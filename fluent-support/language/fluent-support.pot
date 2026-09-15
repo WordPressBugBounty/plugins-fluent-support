@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Fluent Support\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-19 13:58+0000\n"
+"POT-Creation-Date: 2026-09-15 12:43+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: \n"
@@ -47,7 +47,7 @@ msgid " in this ticket"
 msgstr ""
 
 #: app/Http/Controllers/TicketController.php:398
-#: app/Services/Tickets/TicketService.php:221
+#: app/Services/Tickets/TicketService.php:227
 msgid " initialized this ticket"
 msgstr ""
 
@@ -55,25 +55,25 @@ msgstr ""
 msgid " — page %d of %d"
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:395
+#: app/Models/Traits/CustomerTrait.php:489
 #, php-format
 msgid "%1$d customers deleted successfully"
 msgstr ""
 
 #. %1$d is tickets assigned, %2$d is tickets skipped.
-#: app/Http/Controllers/TicketController.php:1290
+#: app/Http/Controllers/TicketController.php:1298
 #, php-format
 msgid "%1$d tickets assigned via agent group. %2$d skipped."
 msgstr ""
 
 #. %1$d is the number of tickets assigned, %2$s is the agent's name.
-#: app/Http/Controllers/TicketController.php:1233
+#: app/Http/Controllers/TicketController.php:1241
 #, php-format
 msgid "%1$d tickets have been assigned to %2$s."
 msgstr ""
 
 #. %1$d is the number of skipped tickets due to mailbox restrictions.
-#: app/Http/Controllers/TicketController.php:1241
+#: app/Http/Controllers/TicketController.php:1249
 #, php-format
 msgid ""
 "%1$d tickets were skipped due to mailbox restrictions or already being "
@@ -175,7 +175,7 @@ msgid "%1$s updated a ticket in %2$s"
 msgstr ""
 
 #. %1$s is opening paragraph tag, %2$s is closing paragraph tag
-#: app/Services/EmailNotification/Settings.php:110
+#: app/Services/EmailNotification/Settings.php:116
 #, php-format
 msgid ""
 "%1$sPlease login or create an account to access the Customer Support "
@@ -188,20 +188,20 @@ msgid "%d min"
 msgstr ""
 
 #. %d represents the number of closed tickets.
-#: app/Http/Controllers/TicketController.php:1178
+#: app/Http/Controllers/TicketController.php:1186
 msgid "%d tickets have been closed."
 msgstr ""
 
 #. %d is the number of tickets that were deleted
-#: app/Http/Controllers/TicketController.php:1193
+#: app/Http/Controllers/TicketController.php:1201
 msgid "%d tickets have been deleted"
 msgstr ""
 
 #. %s is the time duration (e.g., "2 hours", "3 days")
 #: app/Services/CustomerPortalService.php:47
-#: app/Services/CustomerPortalService.php:372
-#: app/Services/CustomerPortalService.php:544
-#: app/Http/Controllers/CustomerPortalController.php:101
+#: app/Services/CustomerPortalService.php:376
+#: app/Services/CustomerPortalService.php:548
+#: app/Http/Controllers/CustomerPortalController.php:97
 #, php-format
 msgid "%s ago"
 msgstr ""
@@ -221,8 +221,20 @@ msgstr ""
 msgid "(no title)"
 msgstr ""
 
+#: app/Services/EmailNotification/Settings.php:376
+msgid "15 days"
+msgstr ""
+
+#: app/Services/EmailNotification/Settings.php:374
+msgid "3 days"
+msgstr ""
+
+#: app/Services/EmailNotification/Settings.php:375
+msgid "7 days"
+msgstr ""
+
 #. %1$s is the URL to WordPress cookies documentation, %2$s is the URL to WordPress support forums
-#: app/Http/Controllers/AuthController.php:402
+#: app/Http/Controllers/AuthController.php:389
 #, php-format
 msgid ""
 "<strong>ERROR</strong>: Cookies are blocked due to unexpected output. For "
@@ -230,32 +242,38 @@ msgid ""
 "href=\"%2$s\">support forums</a>."
 msgstr ""
 
-#: app/Services/Helper.php:1106
+#. %s is the site name
+#: app/Services/EmailClaimService.php:165
+#, php-format
+msgid "[%s] Confirm your support email address"
+msgstr ""
+
+#: app/Services/Helper.php:1115
 msgid ""
 "A cloud storage service by Google for storing, syncing, and sharing files."
 msgstr ""
 
-#: app/Services/Helper.php:1113
+#: app/Services/Helper.php:1122
 msgid ""
 "A cloud-based file storage and sharing service that allows users to store "
 "files online and sync them across devices."
 msgstr ""
 
-#: app/Services/Helper.php:973
+#: app/Services/Helper.php:982
 msgid "A New Era of eCommerce with WordPress"
 msgstr ""
 
-#: app/Services/Helper.php:1134
+#: app/Services/Helper.php:1143
 msgid ""
 "A project management tool designed to streamline workflows and collaboration "
 "through customizable, kanban-style boards."
 msgstr ""
 
-#: app/Services/Helper.php:1029
+#: app/Services/Helper.php:1038
 msgid "A robust form plugin suitable for any business"
 msgstr ""
 
-#: app/Services/Helper.php:1127
+#: app/Services/Helper.php:1136
 msgid ""
 "A security service by Google designed to protect websites from bots and "
 "abuse by using challenges to distinguish between human and automated access."
@@ -279,13 +297,13 @@ msgstr ""
 msgid "A verification code has been sent to %s. Please provide the code below:"
 msgstr ""
 
-#: app/Services/Helper.php:1120
+#: app/Services/Helper.php:1129
 msgid ""
 "A WordPress plugin that enables the creation and management of membership "
 "sites, including content access control and subscription billing."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:251
+#: app/Services/EmailNotification/Settings.php:258
 msgid "Accepted File Types"
 msgstr ""
 
@@ -293,7 +311,7 @@ msgstr ""
 msgid "Access Private Data (Customers, Agents)"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:416
+#: app/Modules/MCP/AbilitiesRegistrar.php:417
 msgid ""
 "Act on multiple tickets at once — close, assign, or tag in bulk. More "
 "efficient than calling individual tools in a loop. Returns per-ticket "
@@ -302,7 +320,7 @@ msgid ""
 msgstr ""
 
 #: app/Hooks/Handlers/AdminBarHandler.php:91
-#: app/Services/EmailNotification/Settings.php:456
+#: app/Services/EmailNotification/Settings.php:474
 msgid "Action"
 msgstr ""
 
@@ -312,16 +330,16 @@ msgid "action must be one of: %s"
 msgstr ""
 
 #: app/Hooks/Handlers/EmailVerificationHandler.php:108
-#: app/Hooks/Handlers/TwoFaHandler.php:224
+#: app/Hooks/Handlers/TwoFaHandler.php:229
 msgid "Activate your account"
 msgstr ""
 
-#: app/Services/Helper.php:122 app/Models/Traits/CustomerTrait.php:103
+#: app/Services/Helper.php:122 app/Models/Traits/CustomerTrait.php:180
 msgid "Active"
 msgstr ""
 
-#: app/Modules/StatModule.php:73 app/Modules/StatModule.php:116
-#: app/Http/Controllers/ReportingController.php:442
+#: app/Modules/StatModule.php:78 app/Modules/StatModule.php:125
+#: app/Http/Controllers/ReportingController.php:243
 #: app/Services/Tickets/TicketStats.php:25
 msgid "Active Tickets"
 msgstr ""
@@ -340,17 +358,17 @@ msgstr ""
 msgid "Add a support ticket for contact"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:206
+#: app/Modules/MCP/AbilitiesRegistrar.php:207
 msgid ""
 "Add an internal note to a ticket. Requires ticket_id and content. Internal "
 "notes are only visible to agents, not to the customer."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:205
+#: app/Modules/MCP/AbilitiesRegistrar.php:206
 msgid "Add Internal Note"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:235
+#: app/Modules/MCP/AbilitiesRegistrar.php:236
 msgid ""
 "Add or remove tags on a ticket. Use get-support-context to look up tag IDs, "
 "or pass add_tag_names to create-and-apply new tags in one call — a tag whose "
@@ -358,7 +376,7 @@ msgid ""
 "tickets at once, use bulk-action with action=tag instead."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:234
+#: app/Modules/MCP/AbilitiesRegistrar.php:235
 msgid "Add or Remove Ticket Tags"
 msgstr ""
 
@@ -387,15 +405,15 @@ msgid ""
 "add_tag_names may not exceed %d items per request. Split into multiple calls."
 msgstr ""
 
-#: app/Models/Customer.php:52 app/Models/Traits/CustomerTrait.php:121
-#: app/Models/Traits/CustomerTrait.php:123
+#: app/Models/Customer.php:52 app/Models/Traits/CustomerTrait.php:198
+#: app/Models/Traits/CustomerTrait.php:200
 #: app/Hooks/Handlers/AuthHandler.php:397
 #: app/Hooks/Handlers/AuthHandler.php:399
 msgid "Address Line 1"
 msgstr ""
 
-#: app/Models/Customer.php:53 app/Models/Traits/CustomerTrait.php:128
-#: app/Models/Traits/CustomerTrait.php:130
+#: app/Models/Customer.php:53 app/Models/Traits/CustomerTrait.php:205
+#: app/Models/Traits/CustomerTrait.php:207
 #: app/Hooks/Handlers/AuthHandler.php:404
 #: app/Hooks/Handlers/AuthHandler.php:406
 msgid "Address Line 2"
@@ -409,15 +427,21 @@ msgstr ""
 msgid "Address Line Two"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:380
+#: app/Services/EmailNotification/Settings.php:378
+msgid ""
+"Advanced Reports saves a snapshot of each report every 6 hours. Snapshots "
+"older than this many days are automatically deleted."
+msgstr ""
+
+#: app/Services/EmailNotification/Settings.php:398
 msgid "Agent Feedback Rating"
 msgstr ""
 
-#: app/Services/Helper.php:834
+#: app/Services/Helper.php:843
 msgid "Agent First Name"
 msgstr ""
 
-#: app/Services/Helper.php:836
+#: app/Services/Helper.php:845
 msgid "Agent Full Name"
 msgstr ""
 
@@ -433,32 +457,32 @@ msgstr ""
 msgid "Agent group has been updated"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1054
+#: app/Http/Controllers/TicketController.php:1062
 #: app/Services/MailerInbox/MailBoxService.php:260
 msgid "Agent is restricted for this mailbox ticket"
 msgstr ""
 
-#: app/Services/Helper.php:835
+#: app/Services/Helper.php:844
 msgid "Agent Last Name"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:588
+#: app/Services/EmailNotification/Settings.php:606
 msgid "Agent Outreach Ticket (To Customer)"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:389
+#: app/Services/EmailNotification/Settings.php:407
 msgid "Agent Time Tracking"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1251
+#: app/Http/Controllers/TicketController.php:1259
 msgid "agent_group_id param is required"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1199
+#: app/Http/Controllers/TicketController.php:1207
 msgid "agent_id param is required"
 msgstr ""
 
-#: app/Services/Helper.php:1368
+#: app/Services/Helper.php:1377
 msgid "AI Activity settings have been updated"
 msgstr ""
 
@@ -470,11 +494,11 @@ msgstr ""
 msgid "AI features are disabled."
 msgstr ""
 
-#: app/Services/Helper.php:1223
+#: app/Services/Helper.php:1232
 msgid "AI Integration"
 msgstr ""
 
-#: app/Services/Helper.php:1227
+#: app/Services/Helper.php:1236
 msgid "AI Model Setup"
 msgstr ""
 
@@ -520,7 +544,7 @@ msgstr ""
 msgid "All tickets have been imported successfully"
 msgstr ""
 
-#: app/Services/Helper.php:1085
+#: app/Services/Helper.php:1094
 msgid "All-in-one payment gateway designed for WordPress"
 msgstr ""
 
@@ -537,8 +561,14 @@ msgstr ""
 msgid "An error occurred while saving the settings: %s"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:490
+#: app/Modules/MCP/AbilitiesRegistrar.php:491
 msgid "An unexpected error occurred. Please try again or contact support."
+msgstr ""
+
+#: app/Hooks/Handlers/CustomerPortalHandler.php:184
+msgid ""
+"Another support profile already uses that address, so it cannot be moved "
+"automatically. Please contact support."
 msgstr ""
 
 #: app/Http/Controllers/McpSettingsController.php:208
@@ -555,7 +585,7 @@ msgstr ""
 msgid "API Response Error"
 msgstr ""
 
-#: app/Services/Helper.php:1141
+#: app/Services/Helper.php:1150
 msgid "Appointment and booking management plugin for WordPress"
 msgstr ""
 
@@ -563,7 +593,7 @@ msgstr ""
 msgid "Approve Draft Reply"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:221
+#: app/Modules/MCP/AbilitiesRegistrar.php:222
 msgid ""
 "Assign a ticket to an agent. Use get-support-context to look up agent IDs. "
 "For assigning multiple tickets at once, use bulk-action with action=assign "
@@ -574,7 +604,7 @@ msgstr ""
 msgid "Assign Agents"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:220
+#: app/Modules/MCP/AbilitiesRegistrar.php:221
 msgid "Assign Ticket to Agent"
 msgstr ""
 
@@ -610,7 +640,7 @@ msgstr ""
 msgid "Authentication required to access the Fluent Support MCP server."
 msgstr ""
 
-#: app/Services/Helper.php:1203
+#: app/Services/Helper.php:1212
 msgid "Auto Close Settings"
 msgstr ""
 
@@ -629,7 +659,7 @@ msgstr ""
 msgid "Automation workflow \"%s\" was triggered"
 msgstr ""
 
-#: app/Services/Helper.php:842
+#: app/Services/Helper.php:851
 msgid "Average Waiting"
 msgstr ""
 
@@ -637,19 +667,19 @@ msgstr ""
 msgid "Awaiting Replies"
 msgstr ""
 
-#: app/Services/Helper.php:1068
+#: app/Services/Helper.php:1077
 msgid "BetterDocs"
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:104
+#: app/Models/Traits/CustomerTrait.php:181
 msgid "Blocked"
 msgstr ""
 
-#: app/Services/Integrations/FluentBot/FluentBotHelper.php:390
+#: app/Services/Integrations/FluentBot/FluentBotHelper.php:412
 msgid "Bot ID is not set for this product."
 msgstr ""
 
-#: app/Services/Helper.php:1033
+#: app/Services/Helper.php:1042
 msgid "BuddyBoss"
 msgstr ""
 
@@ -657,13 +687,13 @@ msgstr ""
 msgid "Bug Report"
 msgstr ""
 
-#: app/Services/Helper.php:1022
+#: app/Services/Helper.php:1031
 msgid ""
 "Build and manage vibrant online communities with integrated LMS features "
 "directly within WordPress."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:415
+#: app/Modules/MCP/AbilitiesRegistrar.php:416
 msgid "Bulk Ticket Action"
 msgstr ""
 
@@ -671,19 +701,19 @@ msgstr ""
 msgid "Business"
 msgstr ""
 
-#: app/Services/Helper.php:1078
+#: app/Services/Helper.php:1087
 msgid "Business communication platform designed for privacy"
 msgstr ""
 
-#: app/Services/Helper.php:1008
+#: app/Services/Helper.php:1017
 msgid "Business communication platform designed for security"
 msgstr ""
 
-#: app/Services/Helper.php:1043
+#: app/Services/Helper.php:1052
 msgid "Business communication platform designed for tech"
 msgstr ""
 
-#: app/Services/Helper.php:987
+#: app/Services/Helper.php:996
 msgid "Business communication platform designed to scale"
 msgstr ""
 
@@ -699,7 +729,7 @@ msgid ""
 "recipient for an action they performed themselves."
 msgstr ""
 
-#: app/Modules/MCP/Tools/TicketTools.php:690
+#: app/Modules/MCP/Tools/TicketTools.php:725
 msgid "Cannot change the status of a closed ticket via update-ticket."
 msgstr ""
 
@@ -707,12 +737,12 @@ msgstr ""
 msgid "Cannot reply to a closed ticket. Reopen it first, then reply."
 msgstr ""
 
-#: app/Http/Controllers/FluentBotController.php:344
+#: app/Http/Controllers/FluentBotController.php:391
 msgid "Chat ID already set for this ticket"
 msgstr ""
 
-#: app/Models/Customer.php:54 app/Models/Traits/CustomerTrait.php:135
-#: app/Models/Traits/CustomerTrait.php:137
+#: app/Models/Customer.php:54 app/Models/Traits/CustomerTrait.php:212
+#: app/Models/Traits/CustomerTrait.php:214
 #: app/Hooks/Handlers/AuthHandler.php:411
 #: app/Hooks/Handlers/AuthHandler.php:413
 #: app/Hooks/Handlers/PrivacyHandler.php:240
@@ -723,14 +753,17 @@ msgstr ""
 msgid ""
 "Close a ticket. Optionally send a final customer-visible reply and/or an "
 "internal note in the same call. This is the simplest way to close — use it "
-"instead of reply-to-ticket when closing is the primary intent."
+"instead of reply-to-ticket when closing is the primary intent. Set "
+"silent=true to close without firing the close notification or any "
+"automations bound to it (the same as \"Close Silently\" in the admin UI) — "
+"useful for tidying up spam, duplicates, or a stale backlog."
 msgstr ""
 
 #: app/Modules/MCP/AbilitiesRegistrar.php:113
 msgid "Close Ticket"
 msgstr ""
 
-#: app/Services/Helper.php:123 app/Services/Helper.php:840
+#: app/Services/Helper.php:123 app/Services/Helper.php:849
 msgid "Closed"
 msgstr ""
 
@@ -738,11 +771,17 @@ msgstr ""
 msgid "closed a ticket"
 msgstr ""
 
-#: app/Modules/StatModule.php:77 app/Modules/StatModule.php:120
-#: app/Modules/StatModule.php:164
-#: app/Http/Controllers/ReportingController.php:443
+#: app/Modules/StatModule.php:82 app/Modules/StatModule.php:129
+#: app/Modules/StatModule.php:181
+#: app/Http/Controllers/ReportingController.php:244
 #: app/Services/Tickets/TicketStats.php:43
 msgid "Closed Tickets"
+msgstr ""
+
+#: app/Http/Controllers/TicketController.php:1028
+msgid ""
+"Closing or reopening a ticket must use the dedicated close and re-open "
+"actions."
 msgstr ""
 
 #: app/Hooks/Handlers/EmailVerificationHandler.php:134
@@ -753,15 +792,67 @@ msgstr ""
 msgid "Configuration required!"
 msgstr ""
 
+#: app/Hooks/Handlers/CustomerPortalHandler.php:152
+msgid ""
+"Confirm the new address to move your support messages and bring across any "
+"tickets you opened from it. We will email a link to that address."
+msgstr ""
+
+#: app/Services/EmailClaimService.php:185
+msgid "Confirm this address"
+msgstr ""
+
+#: app/Services/EmailClaimService.php:202
+msgid "Confirm your support email address"
+msgstr ""
+
+#. %s is the email address the confirmation was sent to
+#: app/Hooks/Handlers/CustomerPortalHandler.php:176
+#, php-format
+msgid "Confirmation email sent to %s. Open the link in that inbox to finish."
+msgstr ""
+
 #: app/Services/FluentCRMServices.php:144
 msgid "Contact could not be found"
+msgstr ""
+
+#. 1: previous email address, 2: new email address
+#: app/Services/ProfileInfoService.php:299
+#, php-format
+msgid ""
+"Contact email changed from %1$s to %2$s by a support agent editing the "
+"customer."
+msgstr ""
+
+#. 1: previous email address, 2: new email address
+#: app/Services/ProfileInfoService.php:294
+#, php-format
+msgid ""
+"Contact email changed from %1$s to %2$s by an administrator editing the "
+"WordPress account."
+msgstr ""
+
+#. 1: previous email address, 2: new email address
+#: app/Services/ProfileInfoService.php:304
+#, php-format
+msgid ""
+"Contact email changed from %1$s to %2$s, confirmed by the account holder "
+"from the support portal."
+msgstr ""
+
+#. 1: previous email address, 2: new email address
+#: app/Services/ProfileInfoService.php:308
+#, php-format
+msgid ""
+"Contact email changed from %1$s to %2$s, confirmed through WordPress email "
+"verification."
 msgstr ""
 
 #: app/Modules/MCP/Tools/ResponseTools.php:116
 msgid "content cannot be empty"
 msgstr ""
 
-#: app/Http/Controllers/CustomerPortalController.php:124
+#: app/Http/Controllers/CustomerPortalController.php:134
 msgid "Content is required"
 msgstr ""
 
@@ -773,7 +864,7 @@ msgstr ""
 msgid "content or saved_reply_id is required"
 msgstr ""
 
-#: app/Http/Controllers/FluentBotController.php:505
+#: app/Http/Controllers/FluentBotController.php:552
 msgid "Conversation"
 msgstr ""
 
@@ -793,15 +884,15 @@ msgstr ""
 msgid "Conversation ID"
 msgstr ""
 
-#: app/Http/Controllers/FluentBotController.php:466
+#: app/Http/Controllers/FluentBotController.php:513
 msgid "Conversation not found for this ticket."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:443
+#: app/Services/EmailNotification/Settings.php:461
 msgid "Copy"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:445
+#: app/Services/EmailNotification/Settings.php:463
 msgid "Copy this URL and add it to your FluentCommunity menu."
 msgstr ""
 
@@ -825,19 +916,19 @@ msgstr ""
 msgid "Count"
 msgstr ""
 
-#: app/Models/Customer.php:57 app/Models/Traits/CustomerTrait.php:156
-#: app/Models/Traits/CustomerTrait.php:157
+#: app/Models/Customer.php:57 app/Models/Traits/CustomerTrait.php:233
+#: app/Models/Traits/CustomerTrait.php:234
 #: app/Hooks/Handlers/AuthHandler.php:432
 #: app/Hooks/Handlers/PrivacyHandler.php:252
 msgid "Country"
 msgstr ""
 
-#: app/Services/Helper.php:980 app/Services/Helper.php:1001
-#: app/Services/Helper.php:1099
+#: app/Services/Helper.php:989 app/Services/Helper.php:1010
+#: app/Services/Helper.php:1108
 msgid "Course and e-learning platform built for WordPress"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:309
+#: app/Modules/MCP/AbilitiesRegistrar.php:310
 msgid ""
 "Create a new saved/canned reply for reuse across tickets. Use when you "
 "notice yourself sending the same answer repeatedly. Content supports "
@@ -861,7 +952,7 @@ msgid ""
 "and agent_id values."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:251
+#: app/Modules/MCP/AbilitiesRegistrar.php:252
 msgid ""
 "Create a new ticket tag for categorization and reporting, without attaching "
 "it to a ticket. If a tag with the same title already exists, that existing "
@@ -873,7 +964,7 @@ msgstr ""
 msgid "Create an account"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:308
+#: app/Modules/MCP/AbilitiesRegistrar.php:309
 msgid "Create Saved Reply"
 msgstr ""
 
@@ -887,7 +978,7 @@ msgstr ""
 msgid "Create Support Ticket From Your Form Submission in FluentSupport"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:250
+#: app/Modules/MCP/AbilitiesRegistrar.php:251
 msgid "Create Ticket Tag"
 msgstr ""
 
@@ -903,19 +994,19 @@ msgstr ""
 msgid "CSV"
 msgstr ""
 
-#: app/Services/Helper.php:1168
+#: app/Services/Helper.php:1177
 msgid "Custom Fields"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:305
+#: app/Services/EmailNotification/Settings.php:312
 msgid "Custom Registration Form Field"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1781
+#: app/Http/Controllers/TicketController.php:1791
 msgid "Customer already assigned to this ticket."
 msgstr ""
 
-#: app/Http/Controllers/CustomerController.php:266
+#: app/Http/Controllers/CustomerController.php:279
 msgid "Customer avatar reset to gravatar default"
 msgstr ""
 
@@ -927,21 +1018,21 @@ msgstr ""
 msgid "Customer Data"
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:351
+#: app/Models/Traits/CustomerTrait.php:445
 msgid "Customer Deleted Successfully"
 msgstr ""
 
 #. %1$d: number of customers deleted
-#: app/Models/Traits/CustomerTrait.php:394
+#: app/Models/Traits/CustomerTrait.php:488
 msgid "Customer deleted successfully"
 msgstr ""
 
-#: app/Http/Controllers/CustomerController.php:117
+#: app/Http/Controllers/CustomerController.php:122
 msgid "Customer has been added"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1787
-#: app/Http/Controllers/CustomerController.php:182
+#: app/Http/Controllers/TicketController.php:1797
+#: app/Http/Controllers/CustomerController.php:187
 msgid "Customer has been updated"
 msgstr ""
 
@@ -949,7 +1040,7 @@ msgstr ""
 msgid "Customer ID"
 msgstr ""
 
-#: app/Services/CustomerPortalService.php:274
+#: app/Services/CustomerPortalService.php:278
 msgid "Customer not found"
 msgstr ""
 
@@ -961,11 +1052,11 @@ msgstr ""
 msgid "Customer Other Fields"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:200
+#: app/Services/EmailNotification/Settings.php:207
 msgid "Customer Portal"
 msgstr ""
 
-#: app/Hooks/Handlers/CustomerPortalHandler.php:44
+#: app/Hooks/Handlers/CustomerPortalHandler.php:45
 msgid ""
 "Customer Portal is only accessible by Customers. Looks like you are a "
 "support staff"
@@ -985,7 +1076,7 @@ msgstr ""
 msgid "Dashboard"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:403
+#: app/Services/EmailNotification/Settings.php:421
 msgid "Default Portal Page"
 msgstr ""
 
@@ -993,15 +1084,15 @@ msgstr ""
 msgid "Default status for new contacts"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:271
+#: app/Services/EmailNotification/Settings.php:278
 msgid "Delete all attachments on ticket close"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:341
+#: app/Modules/MCP/AbilitiesRegistrar.php:342
 msgid "Delete Saved Reply"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:162
+#: app/Modules/MCP/AbilitiesRegistrar.php:163
 msgid "Delete Ticket"
 msgstr ""
 
@@ -1014,7 +1105,7 @@ msgstr ""
 msgid "Details about the issue"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:245
+#: app/Services/EmailNotification/Settings.php:252
 msgid "Disable Public Ticket interaction"
 msgstr ""
 
@@ -1022,11 +1113,11 @@ msgstr ""
 msgid "Discard draft successfully"
 msgstr ""
 
-#: app/Services/Helper.php:1040
+#: app/Services/Helper.php:1049
 msgid "Discord"
 msgstr ""
 
-#: app/Services/Helper.php:848
+#: app/Services/Helper.php:857
 msgid "Dislikes"
 msgstr ""
 
@@ -1046,20 +1137,20 @@ msgstr ""
 msgid "Draft Reply"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1601
+#: app/Http/Controllers/TicketController.php:1611
 msgid "Draft response has been successfully approved."
 msgstr ""
 
-#: app/Services/Helper.php:1110
+#: app/Services/Helper.php:1119
 msgid "Dropbox"
 msgstr ""
 
-#: app/Services/Helper.php:1054
+#: app/Services/Helper.php:1063
 msgid "Easy Digital Downloads"
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:78
-#: app/Models/Traits/CustomerTrait.php:80
+#: app/Models/Traits/CustomerTrait.php:155
+#: app/Models/Traits/CustomerTrait.php:157
 #: app/Hooks/Handlers/PrivacyHandler.php:216
 msgid "Email"
 msgstr ""
@@ -1070,11 +1161,11 @@ msgstr ""
 msgid "Email Address"
 msgstr ""
 
-#: app/Http/Controllers/CustomerController.php:190
+#: app/Http/Controllers/CustomerController.php:195
 msgid "Email address has been assigned to other customer"
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:238
+#: app/Http/Controllers/AuthController.php:243
 msgid "Email and Password is required"
 msgstr ""
 
@@ -1082,8 +1173,8 @@ msgstr ""
 msgid "Email is required"
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:287
-#: app/Http/Controllers/AuthController.php:409
+#: app/Http/Controllers/AuthController.php:292
+#: app/Http/Controllers/AuthController.php:396
 msgid "Email or Password is not valid. Please try again"
 msgstr ""
 
@@ -1095,7 +1186,7 @@ msgstr ""
 msgid "Enable Customer Reply Notifications"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:299
+#: app/Services/EmailNotification/Settings.php:306
 msgid "Enable Draft Mode"
 msgstr ""
 
@@ -1103,11 +1194,11 @@ msgstr ""
 msgid "Enable Dynamic Product Selection"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:369
+#: app/Services/EmailNotification/Settings.php:387
 msgid "Enable Fluent Booking Integration"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:279
+#: app/Services/EmailNotification/Settings.php:286
 msgid "Enable Fluent Summary In Admin Bar"
 msgstr ""
 
@@ -1115,27 +1206,27 @@ msgstr ""
 msgid "Enable FluentCRM Integration"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:287
+#: app/Services/EmailNotification/Settings.php:294
 #: app/Services/Notifications/NotificationSettings.php:58
 msgid "Enable Internal Notifications"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:321
+#: app/Services/EmailNotification/Settings.php:328
 msgid "Enable Keyboard Shortcuts"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:330
+#: app/Services/EmailNotification/Settings.php:337
 msgid "Enable Minimum Ticket Number"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:290
+#: app/Services/EmailNotification/Settings.php:297
 #: app/Services/Notifications/NotificationSettings.php:59
 msgid ""
 "Enable the in-app notification bell, unread counts, and notification event "
 "storage for agents."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:331
+#: app/Services/EmailNotification/Settings.php:338
 msgid ""
 "Enable this to start public ticket numbers from a custom minimum number."
 msgstr ""
@@ -1144,7 +1235,7 @@ msgstr ""
 msgid "Enable Ticket Status Notifications"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:313
+#: app/Services/EmailNotification/Settings.php:320
 msgid "Enable Two-Factor Authentication"
 msgstr ""
 
@@ -1169,12 +1260,12 @@ msgid "Failed to create task."
 msgstr ""
 
 #. %1$d: customer ID, %2$s: error message
-#: app/Models/Traits/CustomerTrait.php:387
+#: app/Models/Traits/CustomerTrait.php:481
 #, php-format
 msgid "Failed to delete customer ID %1$d: %2$s"
 msgstr ""
 
-#: app/Services/Integrations/FluentBot/FluentBotHelper.php:339
+#: app/Services/Integrations/FluentBot/FluentBotHelper.php:361
 msgid "Failed to delete feedback."
 msgstr ""
 
@@ -1182,7 +1273,7 @@ msgstr ""
 msgid "Failed to fetch chat messages."
 msgstr ""
 
-#: app/Services/Integrations/FluentBot/FluentBotHelper.php:301
+#: app/Services/Integrations/FluentBot/FluentBotHelper.php:323
 msgid "Failed to save feedback."
 msgstr ""
 
@@ -1198,11 +1289,11 @@ msgstr ""
 msgid "Feed Name"
 msgstr ""
 
-#: app/Http/Controllers/UploaderController.php:282
+#: app/Http/Controllers/UploaderController.php:313
 msgid "File content does not match the image type."
 msgstr ""
 
-#: app/Hooks/Handlers/ExternalPages.php:245
+#: app/Hooks/Handlers/ExternalPages.php:341
 msgid "File not found or access denied"
 msgstr ""
 
@@ -1210,12 +1301,12 @@ msgstr ""
 msgid "File upload failed"
 msgstr ""
 
-#: app/Services/Helper.php:1198
+#: app/Services/Helper.php:1207
 msgid "File Upload Integrations"
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:64
-#: app/Models/Traits/CustomerTrait.php:66
+#: app/Models/Traits/CustomerTrait.php:141
+#: app/Models/Traits/CustomerTrait.php:143
 #: app/Hooks/Handlers/PrivacyHandler.php:208
 #: app/Services/Integrations/FluentForm/FeedIntegration.php:184
 msgid "First Name"
@@ -1236,7 +1327,7 @@ msgstr ""
 msgid "Fluent Boards plugin is not installed or activated."
 msgstr ""
 
-#: app/Services/Helper.php:1026
+#: app/Services/Helper.php:1035
 msgid "Fluent Forms"
 msgstr ""
 
@@ -1311,11 +1402,11 @@ msgstr ""
 msgid "Fluent Support Tickets Exporter"
 msgstr ""
 
-#: app/Services/Helper.php:1131
+#: app/Services/Helper.php:1140
 msgid "FluentBoards"
 msgstr ""
 
-#: app/Services/Helper.php:1138
+#: app/Services/Helper.php:1147
 msgid "FluentBooking"
 msgstr ""
 
@@ -1330,16 +1421,16 @@ msgid ""
 "FluentBooking is not installed or the ticket customer has no email address."
 msgstr ""
 
-#: app/Services/Integrations/FluentBot/FluentBotHelper.php:402
+#: app/Services/Integrations/FluentBot/FluentBotHelper.php:424
 msgid ""
 "FluentBot API key is not set. Add it in the FluentBot integration settings."
 msgstr ""
 
-#: app/Services/Helper.php:970
+#: app/Services/Helper.php:979
 msgid "FluentCart"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:410
+#: app/Services/EmailNotification/Settings.php:428
 msgid "FluentCart Account Navigation"
 msgstr ""
 
@@ -1347,19 +1438,19 @@ msgstr ""
 msgid "FluentCart Purchases"
 msgstr ""
 
-#: app/Services/Helper.php:1019
+#: app/Services/Helper.php:1028
 msgid "FluentCommunity"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:424
+#: app/Services/EmailNotification/Settings.php:442
 msgid "FluentCommunity Portal"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:440
+#: app/Services/EmailNotification/Settings.php:458
 msgid "FluentCommunity Portal URL"
 msgstr ""
 
-#: app/Services/Helper.php:1012
+#: app/Services/Helper.php:1021
 msgid "FluentCRM"
 msgstr ""
 
@@ -1371,7 +1462,7 @@ msgstr ""
 msgid "FluentCRM contact tags has been updated"
 msgstr ""
 
-#: app/Services/Helper.php:1183
+#: app/Services/Helper.php:1192
 msgid "FluentCRM Integration"
 msgstr ""
 
@@ -1459,13 +1550,13 @@ msgstr[1] ""
 msgid "Freshdesk API URL is not allowed."
 msgstr ""
 
-#: app/Services/Integrations/FluentBot/FluentBotHelper.php:385
+#: app/Services/Integrations/FluentBot/FluentBotHelper.php:407
 msgid ""
 "General bot is disabled and no product-specific bot is configured for this "
 "product."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:266
+#: app/Modules/MCP/AbilitiesRegistrar.php:267
 msgid ""
 "Get a customer's tickets by email, name, or ID — no need to search for the "
 "customer first. Email is the most reliable. Best tool when someone asks "
@@ -1484,11 +1575,11 @@ msgid ""
 "Telegram inbox"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:383
+#: app/Modules/MCP/AbilitiesRegistrar.php:384
 msgid "Get Agent Mentions"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:265
+#: app/Modules/MCP/AbilitiesRegistrar.php:266
 msgid "Get Customer Tickets"
 msgstr ""
 
@@ -1499,11 +1590,11 @@ msgid ""
 "history (WooCommerce/FluentCart), and CRM data (FluentCRM tags/lists). The "
 "thread is paginated: 50 responses per page, most recent first. Check "
 "responses_meta.has_more and increment response_page to fetch older messages. "
-"Customer name and email are included for all agents with fst_view_tickets — "
-"agents need customer context to work their queue."
+"Customer name and email are included for all agents with the \"View Tickets "
+"(Read Only)\" permission — agents need customer context to work their queue."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:356
+#: app/Modules/MCP/AbilitiesRegistrar.php:357
 msgid ""
 "Get performance analytics: first-response times, resolution times, waiting "
 "durations, per-agent performance (open tickets, closed count, avg "
@@ -1516,22 +1607,22 @@ msgid ""
 "use get-support-context instead."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:283
+#: app/Modules/MCP/AbilitiesRegistrar.php:284
 msgid "Get Support Context"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:355
+#: app/Modules/MCP/AbilitiesRegistrar.php:356
 msgid "Get Support Insights"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:177
+#: app/Modules/MCP/AbilitiesRegistrar.php:178
 msgid ""
 "Get the activity timeline for a ticket — who did what and when. Shows ticket "
 "creation, responses, status changes, agent assignments, and closures. Use to "
 "understand ticket history without reading the full conversation."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:176
+#: app/Modules/MCP/AbilitiesRegistrar.php:177
 msgid "Get Ticket Activity Log"
 msgstr ""
 
@@ -1539,7 +1630,7 @@ msgstr ""
 msgid "Get Ticket Details"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:384
+#: app/Modules/MCP/AbilitiesRegistrar.php:385
 msgid ""
 "Get tickets where you have been @mentioned in internal notes or replies. "
 "Returns mention notifications with the ticket context, who mentioned you, "
@@ -1547,26 +1638,28 @@ msgid ""
 "ticket. Requires internal notifications to be enabled in settings."
 msgstr ""
 
-#: app/Services/Helper.php:1153 app/Hooks/Handlers/Menu.php:224
+#: app/Services/Helper.php:1162 app/Hooks/Handlers/Menu.php:224
 msgid "Global Settings"
 msgstr ""
 
-#: app/Hooks/Handlers/CustomerPortalHandler.php:49
+#: app/Hooks/Handlers/CustomerPortalHandler.php:50
 msgid "Go to Support Admin Page"
 msgstr ""
 
-#: app/Services/Helper.php:1103
+#: app/Services/Helper.php:1112
 msgid "Google Drive"
 msgstr ""
 
-#: app/Services/Helper.php:1124
+#: app/Services/Helper.php:1133
 msgid "Google reCAPTCHA"
 msgstr ""
 
+#. %s is the customer's first name
 #. %s is the user's first name
 #. %s is the user's display name
+#: app/Services/EmailClaimService.php:173
 #: app/Hooks/Handlers/EmailVerificationHandler.php:97
-#: app/Hooks/Handlers/TwoFaHandler.php:212
+#: app/Hooks/Handlers/TwoFaHandler.php:217
 #, php-format
 msgid "Hello %s,"
 msgstr ""
@@ -1576,7 +1669,7 @@ msgid "Helpdesk ticket management abilities for Fluent Support."
 msgstr ""
 
 #. %s is the user's first name
-#: app/Http/Controllers/AuthController.php:584
+#: app/Http/Controllers/AuthController.php:571
 #, php-format
 msgid "Hi %s,"
 msgstr ""
@@ -1594,71 +1687,77 @@ msgstr ""
 msgid "id is required"
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:620
+#: app/Http/Controllers/AuthController.php:607
 msgid ""
 "If an account matches that username or email, a password reset link has been "
 "sent. Please check your inbox, including the spam folder."
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:589
+#: app/Services/EmailClaimService.php:187
+msgid ""
+"If you did not ask for this, no action is needed and nothing has changed. "
+"Your support messages will keep going to the address they go to now."
+msgstr ""
+
+#: app/Http/Controllers/AuthController.php:576
 msgid ""
 "If you did not request to reset your password, please ignore this email."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:272
+#: app/Services/EmailNotification/Settings.php:279
 msgid ""
 "If you enable this feature, all attachments associated with a ticket will be "
 "deleted when the ticket is closed."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:300
+#: app/Services/EmailNotification/Settings.php:307
 msgid ""
 "If you enable this setting, any written response will be saved as a draft if "
 "an agent accidentally closes a ticket."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:390
+#: app/Services/EmailNotification/Settings.php:408
 msgid ""
 "If you enable this setting, the agent can specify the amount of time needed "
 "to complete a ticket."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:314
+#: app/Services/EmailNotification/Settings.php:321
 msgid ""
 "If you enable this setting, users will be required to submit a second form "
 "of authentication, such as a code sent to their email, to login."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:381
+#: app/Services/EmailNotification/Settings.php:399
 msgid ""
 "If you enable this setting, users will have the option to provide feedback "
 "on an agent's response."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:246
+#: app/Services/EmailNotification/Settings.php:253
 msgid ""
 "If you enable this then only logged in user can reply the tickets. Otherwise,"
 " url will be signed and intended user can reply without logging in"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:370
+#: app/Services/EmailNotification/Settings.php:388
 msgid ""
 "If you enable this, agents can create booking links and view meeting details "
 "inside tickets."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:322
+#: app/Services/EmailNotification/Settings.php:329
 msgid ""
 "If you enable this, agents can use keyboard shortcuts for faster actions."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:280
+#: app/Services/EmailNotification/Settings.php:287
 msgid ""
 "If you enable this, logged in user can see the ticket summary from top nav "
 "bar."
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:115
+#: app/Models/Traits/CustomerTrait.php:192
 msgid ""
 "If you select the <b>Blocked</b> status, this customer will not be able to "
 "submit a ticket or any response."
@@ -1670,7 +1769,7 @@ msgid ""
 "Authorization header above."
 msgstr ""
 
-#: app/Services/Helper.php:1188
+#: app/Services/Helper.php:1197
 msgid "Incoming Webhook"
 msgstr ""
 
@@ -1682,11 +1781,11 @@ msgstr ""
 msgid "Integration Issues"
 msgstr ""
 
-#: app/Services/Helper.php:1218
+#: app/Services/Helper.php:1227
 msgid "Integration Statuses"
 msgstr ""
 
-#: app/Modules/StatModule.php:85 app/Services/Helper.php:838
+#: app/Modules/StatModule.php:90 app/Services/Helper.php:847
 msgid "Interactions"
 msgstr ""
 
@@ -1708,21 +1807,21 @@ msgstr ""
 msgid "Invalid AI provider."
 msgstr ""
 
-#: app/Http/Controllers/FluentBotController.php:322
-#: app/Http/Controllers/FluentBotController.php:454
+#: app/Http/Controllers/FluentBotController.php:369
+#: app/Http/Controllers/FluentBotController.php:501
 msgid "Invalid chat_id format"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1033
+#: app/Http/Controllers/TicketController.php:1041
 msgid "Invalid client priority."
 msgstr ""
 
-#: app/Services/CustomerPortalService.php:625
+#: app/Services/CustomerPortalService.php:629
 msgid "Invalid conversation for feedback"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1757
-#: app/Http/Controllers/TicketController.php:1777
+#: app/Http/Controllers/TicketController.php:1767
+#: app/Http/Controllers/TicketController.php:1787
 msgid "Invalid customer selected."
 msgstr ""
 
@@ -1731,15 +1830,15 @@ msgstr ""
 msgid "Invalid date format for '%s'"
 msgstr ""
 
-#: app/Services/CustomerPortalService.php:615
+#: app/Services/CustomerPortalService.php:619
 msgid "Invalid feedback value provided"
 msgstr ""
 
-#: app/Http/Controllers/FluentBotController.php:606
+#: app/Http/Controllers/FluentBotController.php:653
 msgid "Invalid feedback_id"
 msgstr ""
 
-#: app/Http/Controllers/UploaderController.php:87
+#: app/Http/Controllers/UploaderController.php:92
 msgid "Invalid file upload request."
 msgstr ""
 
@@ -1747,11 +1846,11 @@ msgstr ""
 msgid "Invalid filter name"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1923
+#: app/Http/Controllers/TicketController.php:1933
 msgid "Invalid filter type."
 msgstr ""
 
-#: app/Http/Controllers/CustomerPortalController.php:163
+#: app/Http/Controllers/CustomerPortalController.php:173
 msgid "Invalid form data submitted"
 msgstr ""
 
@@ -1761,11 +1860,11 @@ msgid ""
 "portal."
 msgstr ""
 
-#: app/Http/Controllers/UploaderController.php:273
+#: app/Http/Controllers/UploaderController.php:304
 msgid "Invalid image file type."
 msgstr ""
 
-#: app/Http/Controllers/FluentBotController.php:575
+#: app/Http/Controllers/FluentBotController.php:622
 msgid "Invalid message_id"
 msgstr ""
 
@@ -1779,15 +1878,15 @@ msgid ""
 "sort_by/sort_type than this request"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1070
+#: app/Http/Controllers/TicketController.php:1078
 msgid "Invalid or restricted mailbox."
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1040
+#: app/Http/Controllers/TicketController.php:1048
 msgid "Invalid product."
 msgstr ""
 
-#: app/Http/Controllers/FluentBotController.php:579
+#: app/Http/Controllers/FluentBotController.php:626
 msgid "Invalid reaction"
 msgstr ""
 
@@ -1804,12 +1903,12 @@ msgstr ""
 msgid "Invalid request submitted. Please select a ticket first"
 msgstr ""
 
-#: app/Modules/MCP/Tools/TicketTools.php:685
+#: app/Modules/MCP/Tools/TicketTools.php:720
 #, php-format
 msgid "Invalid status '%s'"
 msgstr ""
 
-#: app/Hooks/Handlers/ExternalPages.php:219
+#: app/Hooks/Handlers/ExternalPages.php:315
 msgid "Invalid Support Portal URL"
 msgstr ""
 
@@ -1817,7 +1916,7 @@ msgstr ""
 msgid "Invalid ticket ID"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1027
+#: app/Http/Controllers/TicketController.php:1035
 msgid "Invalid ticket priority."
 msgstr ""
 
@@ -1825,13 +1924,13 @@ msgstr ""
 msgid "Invalid ticket status."
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:280
-#: app/Http/Controllers/AuthController.php:299
-#: app/Http/Controllers/AuthController.php:339
+#: app/Http/Controllers/AuthController.php:285
+#: app/Http/Controllers/AuthController.php:304
+#: app/Http/Controllers/AuthController.php:344
 msgid "Invalid username, email address or incorrect password."
 msgstr ""
 
-#: app/Hooks/Handlers/TwoFaHandler.php:170
+#: app/Hooks/Handlers/TwoFaHandler.php:175
 msgid "Invalid verification code"
 msgstr ""
 
@@ -1849,8 +1948,8 @@ msgstr ""
 msgid "IP Address"
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:86
-#: app/Models/Traits/CustomerTrait.php:88
+#: app/Models/Traits/CustomerTrait.php:163
+#: app/Models/Traits/CustomerTrait.php:165
 msgid "Job Title"
 msgstr ""
 
@@ -1858,7 +1957,7 @@ msgstr ""
 msgid "JSON"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:495
+#: app/Services/EmailNotification/Settings.php:513
 msgid "Keyboard Shortcuts"
 msgstr ""
 
@@ -1866,8 +1965,8 @@ msgstr ""
 msgid "Last IP Address"
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:71
-#: app/Models/Traits/CustomerTrait.php:73
+#: app/Models/Traits/CustomerTrait.php:148
+#: app/Models/Traits/CustomerTrait.php:150
 #: app/Hooks/Handlers/AuthHandler.php:350
 #: app/Hooks/Handlers/PrivacyHandler.php:212
 #: app/Services/Integrations/FluentForm/FeedIntegration.php:188
@@ -1878,23 +1977,23 @@ msgstr ""
 msgid "Last name"
 msgstr ""
 
-#: app/Services/Helper.php:1089
+#: app/Services/Helper.php:1098
 msgid "LearnDash"
 msgstr ""
 
-#: app/Services/Helper.php:1096
+#: app/Services/Helper.php:1105
 msgid "LearnPress"
 msgstr ""
 
-#: app/Services/Helper.php:1240
+#: app/Services/Helper.php:1249
 msgid "License Management"
 msgstr ""
 
-#: app/Services/Helper.php:977
+#: app/Services/Helper.php:986
 msgid "LifterLMS"
 msgstr ""
 
-#: app/Services/Helper.php:847
+#: app/Services/Helper.php:856
 msgid "Likes"
 msgstr ""
 
@@ -1920,15 +2019,15 @@ msgid ""
 "as normal. For triage: use sort_by=waiting_since, order=ASC, "
 "waiting_for_reply=true. For a specific customer's tickets, prefer get-"
 "customer-tickets instead. Customer name and email are included for all "
-"agents with fst_view_tickets — agents need customer context to work their "
-"queue. For a multi-page sweep where you act on tickets as you go "
-"(replying/closing shifts waiting_since), use meta.paging.next_cursor from "
-"each response as the next call's cursor instead of incrementing page — this "
-"is immune to rows shifting position mid-sweep; plain page/per_page is fine "
-"for a one-off fetch."
+"agents with the \"View Tickets (Read Only)\" permission — agents need "
+"customer context to work their queue. For a multi-page sweep where you act "
+"on tickets as you go (replying/closing shifts waiting_since), use meta."
+"paging.next_cursor from each response as the next call's cursor instead of "
+"incrementing page — this is immune to rows shifting position mid-sweep; "
+"plain page/per_page is fine for a one-off fetch."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:400
+#: app/Modules/MCP/AbilitiesRegistrar.php:401
 msgid ""
 "List automation workflows — see what automatic actions are configured (auto-"
 "assign, auto-tag, auto-reply, etc.) and their triggers. Helps you understand "
@@ -1936,7 +2035,7 @@ msgid ""
 " use page/per_page to navigate. Requires Fluent Support Pro."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:294
+#: app/Modules/MCP/AbilitiesRegistrar.php:295
 msgid "List Saved Replies"
 msgstr ""
 
@@ -1944,11 +2043,11 @@ msgstr ""
 msgid "List Support Tickets"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:399
+#: app/Modules/MCP/AbilitiesRegistrar.php:400
 msgid "List Workflows"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:295
+#: app/Modules/MCP/AbilitiesRegistrar.php:296
 msgid ""
 "List your saved/canned replies. Only returns replies you created. Optionally "
 "filter by search text or product_id. Use the returned ID with reply-to-"
@@ -1957,7 +2056,7 @@ msgid ""
 "the reply is sent."
 msgstr ""
 
-#: app/Hooks/Handlers/CustomerPortalHandler.php:78
+#: app/Hooks/Handlers/CustomerPortalHandler.php:81
 msgid "Loading Customer Portal. Please wait..."
 msgstr ""
 
@@ -1975,11 +2074,11 @@ msgstr ""
 msgid "Login"
 msgstr ""
 
-#: app/Hooks/Handlers/TwoFaHandler.php:250
+#: app/Hooks/Handlers/TwoFaHandler.php:255
 msgid "Login Code"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:496
+#: app/Services/EmailNotification/Settings.php:514
 msgid "macOS"
 msgstr ""
 
@@ -2028,15 +2127,15 @@ msgstr ""
 msgid "Manual workflow \"%s\" was run"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:258
+#: app/Services/EmailNotification/Settings.php:265
 msgid "Max File Size (in MegaByte)"
 msgstr ""
 
-#: app/Services/Helper.php:843
+#: app/Services/Helper.php:852
 msgid "Max Waiting"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:264
+#: app/Services/EmailNotification/Settings.php:271
 msgid "Maximum File Upload"
 msgstr ""
 
@@ -2050,7 +2149,7 @@ msgid ""
 "Fluent Support tools."
 msgstr ""
 
-#: app/Services/Helper.php:1231
+#: app/Services/Helper.php:1240
 msgid "MCP for AI Agents"
 msgstr ""
 
@@ -2066,7 +2165,7 @@ msgstr ""
 msgid "Meeting scheduled via FluentBooking"
 msgstr ""
 
-#: app/Services/Helper.php:1117
+#: app/Services/Helper.php:1126
 msgid "MemberPress"
 msgstr ""
 
@@ -2078,7 +2177,7 @@ msgstr ""
 msgid "Mentions"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:191
+#: app/Modules/MCP/AbilitiesRegistrar.php:192
 msgid ""
 "Merge duplicate tickets into one. All conversations and attachments from the "
 "merged tickets are moved into the target ticket. The merged tickets are "
@@ -2086,24 +2185,40 @@ msgid ""
 msgstr ""
 
 #: app/Modules/PermissionManager.php:470
-#: app/Modules/MCP/AbilitiesRegistrar.php:190
+#: app/Modules/MCP/AbilitiesRegistrar.php:191
 msgid "Merge Tickets"
 msgstr ""
 
-#: app/Modules/MCP/Tools/TicketTools.php:811
+#: app/Modules/MCP/Tools/TicketTools.php:846
 msgid "Merge tickets requires Fluent Support Pro"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:236
+#. 1: merged customer record id, 2: that record's email address, 3: number of tickets moved
+#: app/Services/EmailClaimService.php:412
+#, php-format
+msgid ""
+"Merged customer record #%1$s (%2$s) into this one after the address was "
+"confirmed. %3$s ticket(s) moved and their shared links were reissued."
+msgstr ""
+
+#: app/Services/EmailNotification/Settings.php:243
 msgid "Message for non logged in users"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:337
+#: app/Services/EmailNotification/Settings.php:344
 msgid "Minimum Ticket Number"
 msgstr ""
 
 #: app/Hooks/Handlers/Menu.php:215
 msgid "More"
+msgstr ""
+
+#. 1: customer record id, 2: that record's email address, 3: number of tickets moved
+#: app/Services/EmailClaimService.php:419
+#, php-format
+msgid ""
+"Moved %3$s ticket(s) from customer record #%1$s (%2$s) into this one after "
+"the address was confirmed. That record still holds other data and was kept."
 msgstr ""
 
 #: app/Services/Helper.php:121
@@ -2114,23 +2229,23 @@ msgstr ""
 msgid "New Box cannot be the same as MailBox ID"
 msgstr ""
 
-#: app/Modules/StatModule.php:69 app/Modules/StatModule.php:112
-#: app/Modules/StatModule.php:160
-#: app/Http/Controllers/ReportingController.php:441
+#: app/Modules/StatModule.php:74 app/Modules/StatModule.php:121
+#: app/Modules/StatModule.php:177
+#: app/Http/Controllers/ReportingController.php:242
 #: app/Services/Tickets/TicketStats.php:31
 msgid "New Tickets"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:340
+#: app/Services/EmailNotification/Settings.php:347
 msgid "Next Ticket Number: %d"
 msgstr ""
 
-#: app/Http/Controllers/FluentBotController.php:584
-#: app/Http/Controllers/FluentBotController.php:611
+#: app/Http/Controllers/FluentBotController.php:631
+#: app/Http/Controllers/FluentBotController.php:658
 msgid "No active chat for this ticket"
 msgstr ""
 
-#: app/Services/Helper.php:1383
+#: app/Services/Helper.php:1392
 msgid "No activity settings found"
 msgstr ""
 
@@ -2138,11 +2253,11 @@ msgstr ""
 #: app/Modules/MCP/Tools/TicketTools.php:296
 #: app/Modules/MCP/Tools/TicketTools.php:401
 #: app/Modules/MCP/Tools/TicketTools.php:537
-#: app/Modules/MCP/Tools/TicketTools.php:595
-#: app/Modules/MCP/Tools/TicketTools.php:625
-#: app/Modules/MCP/Tools/TicketTools.php:728
-#: app/Modules/MCP/Tools/TicketTools.php:758
-#: app/Modules/MCP/Tools/TicketTools.php:807
+#: app/Modules/MCP/Tools/TicketTools.php:604
+#: app/Modules/MCP/Tools/TicketTools.php:634
+#: app/Modules/MCP/Tools/TicketTools.php:763
+#: app/Modules/MCP/Tools/TicketTools.php:793
+#: app/Modules/MCP/Tools/TicketTools.php:842
 #: app/Modules/MCP/Tools/CustomerTools.php:16
 #: app/Modules/MCP/Tools/ResponseTools.php:18
 #: app/Modules/MCP/Tools/ResponseTools.php:52
@@ -2160,7 +2275,7 @@ msgstr ""
 msgid "No agent found for current user"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1258
+#: app/Http/Controllers/TicketController.php:1266
 msgid "No agents found in this group"
 msgstr ""
 
@@ -2172,11 +2287,15 @@ msgstr ""
 msgid "No AI response found in the API response."
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:365
+#: app/Http/Controllers/FluentBotController.php:305
+msgid "No conversation to resume."
+msgstr ""
+
+#: app/Models/Traits/CustomerTrait.php:459
 msgid "No customers selected for deletion"
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:397
+#: app/Models/Traits/CustomerTrait.php:491
 msgid "No customers were deleted"
 msgstr ""
 
@@ -2184,7 +2303,7 @@ msgstr ""
 msgid "No FluentBooking meetings found for this customer."
 msgstr ""
 
-#: app/Http/Controllers/UploaderController.php:262
+#: app/Http/Controllers/UploaderController.php:293
 msgid "No image file provided."
 msgstr ""
 
@@ -2200,16 +2319,16 @@ msgstr ""
 msgid "Not registered?"
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:93
-#: app/Models/Traits/CustomerTrait.php:95
+#: app/Models/Traits/CustomerTrait.php:170
+#: app/Models/Traits/CustomerTrait.php:172
 msgid "Note"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:291
+#: app/Services/EmailNotification/Settings.php:298
 msgid "Notification data older than 15 days will be removed automatically."
 msgstr ""
 
-#: app/Services/Helper.php:1193
+#: app/Services/Helper.php:1202
 msgid "Notification Integrations"
 msgstr ""
 
@@ -2217,7 +2336,7 @@ msgstr ""
 msgid "Notify Assigned Agent When Another Agent Replies"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:338
+#: app/Services/EmailNotification/Settings.php:345
 msgid ""
 "Once a ticket is created, you cannot lower this value below the current "
 "highest ticket number. Set this carefully — raising it is easy, but lowering "
@@ -2225,28 +2344,32 @@ msgid ""
 msgstr ""
 
 #. %s is a comma-separated list of allowed file types (e.g., "jpg, png, pdf")
-#: app/Http/Controllers/UploaderController.php:126
+#: app/Http/Controllers/UploaderController.php:153
 #, php-format
 msgid "Only %s files are allowed."
 msgstr ""
 
-#: app/Http/Policies/AgentPolicy.php:54
+#: app/Http/Policies/AgentPolicy.php:63
 msgid "Only administrators can add, edit, or delete support staff."
+msgstr ""
+
+#: app/Http/Policies/CustomerPolicy.php:66
+msgid "Only administrators can delete customers."
 msgstr ""
 
 #: app/Hooks/Handlers/Menu.php:428
 msgid "Open"
 msgstr ""
 
-#: app/Services/Helper.php:839 app/Http/Controllers/ReportingController.php:445
+#: app/Services/Helper.php:848 app/Http/Controllers/ReportingController.php:246
 msgid "Open Tickets"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:355
+#: app/Services/EmailNotification/Settings.php:362
 msgid "Optional prefix for newly created public ticket numbers."
 msgstr ""
 
-#: app/Services/Helper.php:991
+#: app/Services/Helper.php:1000
 msgid "Paid Memberships Pro"
 msgstr ""
 
@@ -2255,7 +2378,7 @@ msgstr ""
 msgid "Password"
 msgstr ""
 
-#: app/Services/Helper.php:1082
+#: app/Services/Helper.php:1091
 msgid "Paymattic"
 msgstr ""
 
@@ -2267,23 +2390,23 @@ msgstr ""
 msgid "Pending"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:342
+#: app/Modules/MCP/AbilitiesRegistrar.php:343
 msgid ""
 "Permanently delete a saved reply. Only the reply's creator (or an agent with "
 "settings-management permission) can delete it."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:163
+#: app/Modules/MCP/AbilitiesRegistrar.php:164
 msgid ""
 "Permanently delete a support ticket and all its responses, attachments, and "
 "metadata. This action cannot be undone."
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1046
+#: app/Http/Controllers/TicketController.php:1054
 msgid "Permission denied to assign agent"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1063
+#: app/Http/Controllers/TicketController.php:1071
 msgid "Permission denied to move this ticket to another mailbox."
 msgstr ""
 
@@ -2291,7 +2414,7 @@ msgstr ""
 msgid "Photos"
 msgstr ""
 
-#: app/Hooks/Handlers/TwoFaHandler.php:243
+#: app/Hooks/Handlers/TwoFaHandler.php:248
 msgid ""
 "Please check your email inbox and enter the two-factor verification code "
 "below:"
@@ -2329,16 +2452,16 @@ msgstr ""
 
 #: app/Http/Controllers/AuthController.php:88
 #: app/Http/Controllers/AuthController.php:96
-#: app/Http/Controllers/AuthController.php:131
+#: app/Http/Controllers/AuthController.php:136
 msgid ""
 "Please provide a valid verification code that was sent to your email address"
 msgstr ""
 
-#: app/Http/Controllers/CustomerController.php:296
+#: app/Http/Controllers/CustomerController.php:309
 msgid "Please provide at least 3 characters to search"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:237
+#: app/Services/EmailNotification/Settings.php:244
 msgid ""
 "Please provide message for not logged in users. You can place login "
 "shortcode too. Use shortcode <code>[fluent_support_login]</code> to show "
@@ -2347,11 +2470,11 @@ msgid ""
 "[fluent_support_auth]</code>"
 msgstr ""
 
-#: app/Http/Controllers/CustomerController.php:286
+#: app/Http/Controllers/CustomerController.php:299
 msgid "Please provide search string"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:225
+#: app/Services/EmailNotification/Settings.php:232
 msgid ""
 "Please provide the page id where you want to show the tickets for your "
 "customers. Use shortcode <code>[fluent_support_portal]</code> in that page"
@@ -2376,8 +2499,8 @@ msgstr ""
 msgid "Please verify reCAPTCHA before saving."
 msgstr ""
 
-#: app/Services/Helper.php:1036 app/Services/Helper.php:1050
-#: app/Services/Helper.php:1064
+#: app/Services/Helper.php:1045 app/Services/Helper.php:1059
+#: app/Services/Helper.php:1073
 msgid "Powerful platform for any member-focused business"
 msgstr ""
 
@@ -2385,19 +2508,19 @@ msgstr ""
 msgid "Product"
 msgstr ""
 
-#: app/Models/Product.php:118
+#: app/Models/Product.php:128
 msgid "Product has been deleted"
 msgstr ""
 
-#: app/Models/Product.php:84
+#: app/Models/Product.php:94
 msgid "Product has been successfully created"
 msgstr ""
 
-#: app/Models/Product.php:103
+#: app/Models/Product.php:113
 msgid "Product has been updated"
 msgstr ""
 
-#: app/Http/Controllers/CustomerPortalController.php:134
+#: app/Http/Controllers/CustomerPortalController.php:144
 msgid "Product is required"
 msgstr ""
 
@@ -2405,7 +2528,7 @@ msgstr ""
 msgid "Product Title is required"
 msgstr ""
 
-#: app/Services/Helper.php:1173
+#: app/Services/Helper.php:1182
 msgid "Products"
 msgstr ""
 
@@ -2417,7 +2540,7 @@ msgstr ""
 msgid "Prompt options saved successfully"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:242
+#: app/Services/EmailNotification/Settings.php:249
 msgid "Public Ticket Interaction"
 msgstr ""
 
@@ -2429,17 +2552,17 @@ msgstr ""
 msgid "reassigned a ticket"
 msgstr ""
 
-#: app/Services/Helper.php:1213
+#: app/Services/Helper.php:1222
 msgid "Recaptcha"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:130
+#: app/Modules/MCP/AbilitiesRegistrar.php:131
 msgid ""
 "Reopen a closed ticket. Sets status back to active and clears the resolved "
 "date. Use when a customer follows up on a closed issue."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:129
+#: app/Modules/MCP/AbilitiesRegistrar.php:130
 msgid "Reopen Ticket"
 msgstr ""
 
@@ -2447,11 +2570,11 @@ msgstr ""
 msgid "reopened a ticket"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:540
+#: app/Services/EmailNotification/Settings.php:558
 msgid "Replied by Agent (To Customer)"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:564
+#: app/Services/EmailNotification/Settings.php:582
 msgid "Replied by Customer (To Agent/Admin)"
 msgstr ""
 
@@ -2468,7 +2591,7 @@ msgstr ""
 msgid "Reply content is required"
 msgstr ""
 
-#: app/Services/CustomerPortalService.php:140
+#: app/Services/CustomerPortalService.php:144
 msgid "Reply has been added"
 msgstr ""
 
@@ -2498,13 +2621,13 @@ msgid "Reset password"
 msgstr ""
 
 #. %s is the site name
-#: app/Http/Controllers/AuthController.php:551
+#: app/Http/Controllers/AuthController.php:538
 #, php-format
 msgid "Reset your password for %s"
 msgstr ""
 
 #. %s is the site name
-#: app/Http/Controllers/AuthController.php:581
+#: app/Http/Controllers/AuthController.php:568
 #, php-format
 msgid "Reset your password for %s support portal"
 msgstr ""
@@ -2517,7 +2640,7 @@ msgstr ""
 msgid "Response has been added"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1436
+#: app/Http/Controllers/TicketController.php:1444
 msgid "Response has been added to the selected tickets"
 msgstr ""
 
@@ -2525,13 +2648,13 @@ msgstr ""
 msgid "Response has been successfully recorded"
 msgstr ""
 
-#: app/Modules/StatModule.php:81 app/Modules/StatModule.php:124
-#: app/Modules/StatModule.php:168 app/Services/Helper.php:837
-#: app/Http/Controllers/ReportingController.php:444
+#: app/Modules/StatModule.php:86 app/Modules/StatModule.php:133
+#: app/Modules/StatModule.php:185 app/Services/Helper.php:846
+#: app/Http/Controllers/ReportingController.php:245
 msgid "Responses"
 msgstr ""
 
-#: app/Services/Helper.php:1061
+#: app/Services/Helper.php:1070
 msgid "Restrict Content pro"
 msgstr ""
 
@@ -2571,7 +2694,7 @@ msgstr ""
 msgid "Saved reply not found"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:368
+#: app/Modules/MCP/AbilitiesRegistrar.php:369
 msgid "Search Customers"
 msgstr ""
 
@@ -2579,7 +2702,7 @@ msgstr ""
 msgid "Search deleted successfully."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:369
+#: app/Modules/MCP/AbilitiesRegistrar.php:370
 msgid ""
 "Search for customers by name or email. Returns customer profiles with "
 "location and account age. Use get-customer-tickets if you already know which "
@@ -2591,12 +2714,12 @@ msgstr ""
 msgid "Search ID not found."
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:219
+#: app/Http/Controllers/AuthController.php:224
 msgid "Security verification failed"
 msgstr ""
 
 #: app/Http/Controllers/AuthController.php:34
-#: app/Http/Controllers/AuthController.php:482
+#: app/Http/Controllers/AuthController.php:469
 msgid "Security verification failed. Please try again"
 msgstr ""
 
@@ -2610,7 +2733,7 @@ msgstr ""
 msgid "Select a Country"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:220
+#: app/Services/EmailNotification/Settings.php:227
 msgid "Select a Page"
 msgstr ""
 
@@ -2618,7 +2741,7 @@ msgstr ""
 msgid "Select Business"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:223
+#: app/Services/EmailNotification/Settings.php:230
 msgid "Select Portal Page"
 msgstr ""
 
@@ -2655,19 +2778,19 @@ msgstr ""
 msgid "Selected FluentBooking event type is not available."
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1482
+#: app/Http/Controllers/TicketController.php:1490
 msgid "Selected response has been deleted"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1563
+#: app/Http/Controllers/TicketController.php:1573
 msgid "Selected response has been updated"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1307
+#: app/Http/Controllers/TicketController.php:1315
 msgid "Selected tags has been added to tickets"
 msgstr ""
 
-#: app/Services/Helper.php:1015
+#: app/Services/Helper.php:1024
 msgid "Self-hosted email and marketing automation for WordPress"
 msgstr ""
 
@@ -2678,6 +2801,10 @@ msgid ""
 "the same call. Set close_ticket=true to close after replying. Supports saved "
 "replies via saved_reply_id (use list-saved-replies to browse). If you just "
 "need to close without a reply, use close-ticket instead."
+msgstr ""
+
+#: app/Hooks/Handlers/CustomerPortalHandler.php:154
+msgid "Send confirmation email"
 msgstr ""
 
 #: app/Hooks/Handlers/Menu.php:399
@@ -2715,7 +2842,7 @@ msgstr ""
 msgid "Settings has been updated"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:457
+#: app/Services/EmailNotification/Settings.php:475
 msgid "Shortcut"
 msgstr ""
 
@@ -2723,8 +2850,12 @@ msgstr ""
 msgid "Signup"
 msgstr ""
 
-#: app/Services/Helper.php:984 app/Hooks/Handlers/Menu.php:405
+#: app/Services/Helper.php:993 app/Hooks/Handlers/Menu.php:405
 msgid "Slack"
+msgstr ""
+
+#: app/Services/EmailNotification/Settings.php:372
+msgid "Snapshot Retention"
 msgstr ""
 
 #: app/Services/Notifications/NotificationFormatter.php:209
@@ -2732,13 +2863,22 @@ msgstr ""
 msgid "Someone"
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:585
+#. 1: site name, 2: the email address being confirmed
+#: app/Services/EmailClaimService.php:180
+#, php-format
+msgid ""
+"Someone asked to use this address for support messages on %1$s. Confirming "
+"will send future support notifications to %2$s and bring any tickets opened "
+"from it into your account."
+msgstr ""
+
+#: app/Http/Controllers/AuthController.php:572
 msgid ""
 "Someone has requested a new password for the following account on WordPress:"
 msgstr ""
 
 #. %s is the site name
-#: app/Hooks/Handlers/TwoFaHandler.php:214
+#: app/Hooks/Handlers/TwoFaHandler.php:219
 #, php-format
 msgid ""
 "Someone requested to login to %s and here is the Login code that you can use "
@@ -2753,24 +2893,24 @@ msgstr ""
 msgid "Something went wrong."
 msgstr ""
 
-#: app/Services/Helper.php:1934
+#: app/Services/Helper.php:1960
 #: app/Http/Controllers/FluentBotController.php:227
 msgid "Something went wrong. Please try again later."
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1311
+#: app/Http/Controllers/TicketController.php:1319
 msgid "Sorry no action found as available"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1388
+#: app/Http/Controllers/TicketController.php:1396
 msgid "Sorry no tickets found based on your filter and bulk actions"
 msgstr ""
 
-#: app/Http/Controllers/CustomerPortalController.php:271
+#: app/Http/Controllers/CustomerPortalController.php:276
 msgid "Sorry you cannot create response"
 msgstr ""
 
-#: app/Http/Controllers/CustomerPortalController.php:201
+#: app/Http/Controllers/CustomerPortalController.php:206
 msgid "Sorry you cannot create ticket"
 msgstr ""
 
@@ -2782,12 +2922,12 @@ msgstr ""
 msgid "Sorry! FluentCRM could not be installed. Please install manually"
 msgstr ""
 
-#: app/Services/CustomerPortalService.php:304
+#: app/Services/CustomerPortalService.php:308
 msgid "Sorry! No customer found"
 msgstr ""
 
 #. %s is the action being performed (e.g., "view", "edit", "delete")
-#: app/Services/CustomerPortalService.php:476
+#: app/Services/CustomerPortalService.php:480
 #, php-format
 msgid "Sorry! You cannot %s this ticket"
 msgstr ""
@@ -2803,16 +2943,16 @@ msgstr ""
 msgid "Sorry, no tickets available for import."
 msgstr ""
 
-#: app/Services/CustomerPortalService.php:491
+#: app/Services/CustomerPortalService.php:495
 msgid "Sorry, You cannot access this ticket"
 msgstr ""
 
-#: app/Services/CustomerPortalService.php:278
-#: app/Services/CustomerPortalService.php:469
+#: app/Services/CustomerPortalService.php:282
+#: app/Services/CustomerPortalService.php:473
 msgid "Sorry, You do not have access to customer portal"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1543
+#: app/Http/Controllers/TicketController.php:1551
 msgid "Sorry, You do not have permission to approve this draft response"
 msgstr ""
 
@@ -2820,12 +2960,12 @@ msgstr ""
 msgid "Sorry, you do not have permission to change the MCP setting."
 msgstr ""
 
-#: app/Services/Tickets/TicketService.php:286
+#: app/Services/Tickets/TicketService.php:296
 msgid ""
 "Sorry, you do not have permission to create a ticket in this business box"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1470
+#: app/Http/Controllers/TicketController.php:1478
 msgid "Sorry, you do not have permission to delete this response."
 msgstr ""
 
@@ -2833,8 +2973,8 @@ msgstr ""
 msgid "Sorry, you do not have permission to install plugins."
 msgstr ""
 
-#: app/Services/CustomerPortalService.php:296
-#: app/Services/CustomerPortalService.php:465
+#: app/Services/CustomerPortalService.php:300
+#: app/Services/CustomerPortalService.php:469
 msgid "Sorry, You do not have permission to this support ticket"
 msgstr ""
 
@@ -2842,8 +2982,8 @@ msgstr ""
 msgid "Sorry, You do not have permission to this ticket"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1531
-#: app/Http/Controllers/TicketController.php:1549
+#: app/Http/Controllers/TicketController.php:1539
+#: app/Http/Controllers/TicketController.php:1557
 msgid "Sorry, you do not have permission to update this response."
 msgstr ""
 
@@ -2859,11 +2999,11 @@ msgid ""
 "Sorry, You do not have permission. Please add yourself as support agent first"
 msgstr ""
 
-#: app/Hooks/Handlers/TwoFaHandler.php:155
+#: app/Hooks/Handlers/TwoFaHandler.php:160
 msgid "Sorry, your login code has been expired. Please try to login again"
 msgstr ""
 
-#: app/Hooks/Handlers/ExternalPages.php:109
+#: app/Hooks/Handlers/ExternalPages.php:205
 msgid ""
 "Sorry, Your secure sign is invalid, Please reload the previous page and get "
 "new signed url"
@@ -2873,7 +3013,7 @@ msgstr ""
 msgid "Split Ticket"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:284
+#: app/Modules/MCP/AbilitiesRegistrar.php:285
 msgid ""
 "START HERE — call this first in any session. Returns: your agent identity, "
 "your open ticket queue, tickets needing attention (unassigned/longest-"
@@ -2892,15 +3032,15 @@ msgid ""
 "call get-ticket per ticket unless you need the conversation body."
 msgstr ""
 
-#: app/Models/Customer.php:55 app/Models/Traits/CustomerTrait.php:142
-#: app/Models/Traits/CustomerTrait.php:144
+#: app/Models/Customer.php:55 app/Models/Traits/CustomerTrait.php:219
+#: app/Models/Traits/CustomerTrait.php:221
 #: app/Hooks/Handlers/AuthHandler.php:425
 #: app/Hooks/Handlers/AuthHandler.php:427
 #: app/Hooks/Handlers/PrivacyHandler.php:248
 msgid "State"
 msgstr ""
 
-#: app/Models/Traits/CustomerTrait.php:99
+#: app/Models/Traits/CustomerTrait.php:176
 #: app/Hooks/Handlers/PrivacyHandler.php:220
 msgid "Status"
 msgstr ""
@@ -2909,7 +3049,7 @@ msgstr ""
 msgid "Subscribed"
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:197
+#: app/Http/Controllers/AuthController.php:202
 msgid "Successfully registered to the site."
 msgstr ""
 
@@ -2922,15 +3062,22 @@ msgstr ""
 msgid "Support Customer Field"
 msgstr ""
 
+#. 1: address support mail currently goes to, 2: the account's current address
+#: app/Hooks/Handlers/CustomerPortalHandler.php:144
+#, php-format
+msgid ""
+"Support messages are being sent to %1$s, but your account email is now %2$s."
+msgstr ""
+
 #: app/Http/Controllers/SettingsController.php:143
 msgid "Support Portal"
 msgstr ""
 
-#: app/Services/Helper.php:1178
+#: app/Services/Helper.php:1187
 msgid "Support Staff"
 msgstr ""
 
-#: app/Http/Controllers/AgentController.php:183
+#: app/Http/Controllers/AgentController.php:187
 msgid "Support Staff avatar reset to gravatar default"
 msgstr ""
 
@@ -2946,16 +3093,16 @@ msgstr ""
 msgid "Support Staff has been updated"
 msgstr ""
 
-#: app/Services/Integrations/FluentForm/FeedIntegration.php:364
+#: app/Services/Integrations/FluentForm/FeedIntegration.php:365
 msgid "Support ticket creation failed, because customer email is blocked"
 msgstr ""
 
-#: app/Services/Integrations/FluentForm/FeedIntegration.php:346
+#: app/Services/Integrations/FluentForm/FeedIntegration.php:347
 msgid "Support ticket creation failed, because no valid customer email found"
 msgstr ""
 
 #. %d is the ticket ID number
-#: app/Services/Integrations/FluentForm/FeedIntegration.php:396
+#: app/Services/Integrations/FluentForm/FeedIntegration.php:397
 msgid "Support ticket has been created at Fluent Support. Ticket ID: %d"
 msgstr ""
 
@@ -2984,11 +3131,11 @@ msgstr ""
 msgid "Tag \"%s\" created"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1709
+#: app/Http/Controllers/TicketController.php:1719
 msgid "Tag has been added to this ticket"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1735
+#: app/Http/Controllers/TicketController.php:1745
 msgid "Tag has been removed from this ticket"
 msgstr ""
 
@@ -2996,15 +3143,15 @@ msgstr ""
 msgid "tag_ids is required for the tag action"
 msgstr ""
 
-#: app/Modules/MCP/Tools/TicketTools.php:833
+#: app/Modules/MCP/Tools/TicketTools.php:868
 msgid "Target ticket not found"
 msgstr ""
 
-#: app/Modules/MCP/Tools/TicketTools.php:818
+#: app/Modules/MCP/Tools/TicketTools.php:853
 msgid "target_ticket_id and merge_ticket_ids are required"
 msgstr ""
 
-#: app/Modules/MCP/Tools/TicketTools.php:826
+#: app/Modules/MCP/Tools/TicketTools.php:861
 msgid "target_ticket_id must not also appear in merge_ticket_ids"
 msgstr ""
 
@@ -3012,7 +3159,7 @@ msgstr ""
 msgid "Task successfully added to Fluent Boards"
 msgstr ""
 
-#: app/Services/Helper.php:1005 app/Hooks/Handlers/Menu.php:398
+#: app/Services/Helper.php:1014 app/Hooks/Handlers/Menu.php:398
 msgid "Telegram"
 msgstr ""
 
@@ -3022,29 +3169,51 @@ msgid ""
 "please enter the verification code below on the registration page."
 msgstr ""
 
-#: app/Modules/MCP/Support/TicketAccessGuard.php:72
+#: app/Modules/MCP/Support/TicketAccessGuard.php:77
 msgid "That agent is restricted from this ticket's mailbox"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1083
+#: app/Hooks/Handlers/CustomerPortalHandler.php:183
+msgid ""
+"That confirmation link belongs to a different account. Sign in as that "
+"account and open the link again."
+msgstr ""
+
+#: app/Hooks/Handlers/CustomerPortalHandler.php:185
+msgid ""
+"That confirmation link could not be read. You can request a new one below."
+msgstr ""
+
+#: app/Hooks/Handlers/CustomerPortalHandler.php:181
+msgid "That confirmation link has expired. You can request a new one below."
+msgstr ""
+
+#: app/Hooks/Handlers/CustomerPortalHandler.php:182
+msgid ""
+"That confirmation link is no longer valid, usually because it was already "
+"used or the address changed again. You can request a new one below."
+msgstr ""
+
+#: app/Http/Controllers/TicketController.php:1091
+#: app/Modules/MCP/Tools/TicketTools.php:688
 msgid ""
 "The assigned agent is restricted from the selected mailbox. Reassign the "
 "ticket before moving it."
 msgstr ""
 
 #. %.01f is the maximum file size in megabytes
-#: app/Http/Controllers/UploaderController.php:128
+#: app/Http/Controllers/UploaderController.php:155
 #, php-format
 msgid ""
 "The file cannot be more than %.01fMB. Please upload somewhere like "
 "Dropbox/Google Drive and paste the link in the response"
 msgstr ""
 
-#: app/Services/Helper.php:1092
+#: app/Services/Helper.php:1101
 msgid "The leading course platform built for WordPress"
 msgstr ""
 
-#: app/Services/Helper.php:966
+#: app/Services/Helper.php:975
 msgid "The most popular e-commerce platform for WordPress"
 msgstr ""
 
@@ -3057,22 +3226,22 @@ msgid "The specified agent does not exist"
 msgstr ""
 
 #: app/Modules/MCP/Tools/TicketTools.php:475
-#: app/Modules/MCP/Tools/TicketTools.php:657
+#: app/Modules/MCP/Tools/TicketTools.php:677
 msgid "The specified mailbox does not exist"
 msgstr ""
 
 #: app/Modules/MCP/Tools/TicketTools.php:464
-#: app/Modules/MCP/Tools/TicketTools.php:667
+#: app/Modules/MCP/Tools/TicketTools.php:702
 #: app/Modules/MCP/Tools/ResponseTools.php:65
 #: app/Modules/MCP/Tools/ResponseTools.php:128
 msgid "The specified product does not exist"
 msgstr ""
 
-#: app/Services/Helper.php:1071
+#: app/Services/Helper.php:1080
 msgid "The standard plugin for knowledge base and documentation"
 msgstr ""
 
-#: app/Services/Helper.php:994
+#: app/Services/Helper.php:1003
 msgid "The ultimate platform for any member-focused business"
 msgstr ""
 
@@ -3080,64 +3249,64 @@ msgstr ""
 msgid "The Ultimate Support Plugin For Your WordPress."
 msgstr ""
 
-#: app/Services/Helper.php:1057
+#: app/Services/Helper.php:1066
 msgid "The ultimate WordPress platform for digital products"
 msgstr ""
 
 #: app/Hooks/Handlers/EmailVerificationHandler.php:102
-#: app/Hooks/Handlers/TwoFaHandler.php:218
+#: app/Hooks/Handlers/TwoFaHandler.php:223
 msgid ""
 "This code is valid for 10 minutes and is meant to ensure the security of "
 "your account. If you did not initiate this request, please ignore this email."
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:565
+#: app/Services/EmailNotification/Settings.php:583
 msgid ""
 "This email will be sent to Assigned Agent or Admin when a customer reply to "
 "a ticket"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:573
+#: app/Services/EmailNotification/Settings.php:591
 msgid "This email will be sent to newly assigned agent"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:533
+#: app/Services/EmailNotification/Settings.php:551
 msgid "This email will be sent when a customer submit a support ticket"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:549
+#: app/Services/EmailNotification/Settings.php:567
 msgid "This email will be sent when an agent close a ticket"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:589
+#: app/Services/EmailNotification/Settings.php:607
 msgid ""
 "This email will be sent when an agent creates a ticket using the \"Agent "
 "Initiated\" option to proactively reach out to a customer — includes the "
 "agent's message content"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:581
+#: app/Services/EmailNotification/Settings.php:599
 msgid ""
 "This email will be sent when an agent logs a ticket on behalf of a customer "
 "(e.g. from a phone call or email received outside the system)"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:541
+#: app/Services/EmailNotification/Settings.php:559
 msgid "This email will be sent when an agent reply to a ticket"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:557
+#: app/Services/EmailNotification/Settings.php:575
 msgid ""
 "This email will be sent when the business when a new ticket has been "
 "submitted"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1523
+#: app/Http/Controllers/TicketController.php:1531
 msgid "This response type cannot be edited."
 msgstr ""
 
 #: app/Http/Controllers/TicketController.php:895
-#: app/Http/Controllers/TicketController.php:1092
+#: app/Http/Controllers/TicketController.php:1100
 msgid "This ticket property cannot be updated."
 msgstr ""
 
@@ -3145,7 +3314,7 @@ msgstr ""
 msgid "Ticket Activity"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:572
+#: app/Services/EmailNotification/Settings.php:590
 msgid "Ticket Agent Change (To Agent)"
 msgstr ""
 
@@ -3157,12 +3326,12 @@ msgstr ""
 
 #: app/Http/Controllers/TicketController.php:275
 #: app/Http/Controllers/TicketController.php:438
-#: app/Http/Controllers/TicketController.php:1459
-#: app/Http/Controllers/TicketController.php:1505
+#: app/Http/Controllers/TicketController.php:1467
+#: app/Http/Controllers/TicketController.php:1513
 msgid "Ticket cannot be fetched due to restricted mailbox"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:548
+#: app/Services/EmailNotification/Settings.php:566
 msgid "Ticket Closed by Agent (To Customer)"
 msgstr ""
 
@@ -3176,11 +3345,11 @@ msgstr ""
 msgid "Ticket content is required"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:556
+#: app/Services/EmailNotification/Settings.php:574
 msgid "Ticket Created (To Admin)"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:532
+#: app/Services/EmailNotification/Settings.php:550
 msgid "Ticket Created (To Customer)"
 msgstr ""
 
@@ -3207,28 +3376,28 @@ msgstr ""
 msgid "Ticket Description (you can use any smart code)"
 msgstr ""
 
-#: app/Services/Helper.php:1163
+#: app/Services/Helper.php:1172
 msgid "Ticket Form Config"
 msgstr ""
 
-#: app/Services/CustomerPortalService.php:162
-#: app/Http/Controllers/TicketController.php:1112
-#: app/Services/Tickets/ResponseService.php:124
+#: app/Services/CustomerPortalService.php:166
+#: app/Http/Controllers/TicketController.php:1120
+#: app/Services/Tickets/ResponseService.php:129
 #: app/Services/Tickets/TicketService.php:39
 msgid "Ticket has been closed"
 msgstr ""
 
 #: app/Http/Controllers/TicketController.php:226
-#: app/Http/Controllers/CustomerPortalController.php:219
+#: app/Http/Controllers/CustomerPortalController.php:224
 msgid "Ticket has been created successfully"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1334
+#: app/Http/Controllers/TicketController.php:1342
 msgid "Ticket has been deleted successfully"
 msgstr ""
 
-#: app/Services/CustomerPortalService.php:182
-#: app/Http/Controllers/TicketController.php:1137
+#: app/Services/CustomerPortalService.php:186
+#: app/Http/Controllers/TicketController.php:1145
 msgid "Ticket has been opened again"
 msgstr ""
 
@@ -3241,15 +3410,15 @@ msgstr ""
 msgid "Ticket ID"
 msgstr ""
 
-#: app/Services/Helper.php:1208
+#: app/Services/Helper.php:1217
 msgid "Ticket Importer"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:580
+#: app/Services/EmailNotification/Settings.php:598
 msgid "Ticket Logged by Agent (To Customer)"
 msgstr ""
 
-#: app/Modules/MCP/Tools/TicketTools.php:860
+#: app/Modules/MCP/Tools/TicketTools.php:895
 msgid ""
 "Ticket merge failed or was only partially completed. Some tickets may be in "
 "an inconsistent state."
@@ -3258,10 +3427,10 @@ msgstr ""
 #: app/Http/Controllers/WidgetsController.php:45
 #: app/Modules/MCP/Tools/TicketTools.php:307
 #: app/Modules/MCP/Tools/TicketTools.php:547
-#: app/Modules/MCP/Tools/TicketTools.php:605
-#: app/Modules/MCP/Tools/TicketTools.php:635
-#: app/Modules/MCP/Tools/TicketTools.php:738
-#: app/Modules/MCP/Tools/TicketTools.php:768
+#: app/Modules/MCP/Tools/TicketTools.php:614
+#: app/Modules/MCP/Tools/TicketTools.php:644
+#: app/Modules/MCP/Tools/TicketTools.php:773
+#: app/Modules/MCP/Tools/TicketTools.php:803
 #: app/Modules/MCP/Tools/ResponseTools.php:214
 #: app/Modules/MCP/Tools/ResponseTools.php:338
 #: app/Modules/MCP/Tools/ManagementTools.php:318
@@ -3269,7 +3438,7 @@ msgstr ""
 msgid "Ticket not found"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:354
+#: app/Services/EmailNotification/Settings.php:361
 msgid "Ticket Prefix"
 msgstr ""
 
@@ -3283,28 +3452,28 @@ msgstr ""
 msgid "Ticket Product"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:473
-#: app/Services/EmailNotification/Settings.php:490
+#: app/Services/EmailNotification/Settings.php:491
+#: app/Services/EmailNotification/Settings.php:508
 msgid "Ticket Reply – Bookmarks"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:472
-#: app/Services/EmailNotification/Settings.php:489
+#: app/Services/EmailNotification/Settings.php:490
+#: app/Services/EmailNotification/Settings.php:507
 msgid "Ticket Reply – Merge"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:471
-#: app/Services/EmailNotification/Settings.php:488
+#: app/Services/EmailNotification/Settings.php:489
+#: app/Services/EmailNotification/Settings.php:506
 msgid "Ticket Reply – Personal note"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:474
-#: app/Services/EmailNotification/Settings.php:491
+#: app/Services/EmailNotification/Settings.php:492
+#: app/Services/EmailNotification/Settings.php:509
 msgid "Ticket Reply – Refresh"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:470
-#: app/Services/EmailNotification/Settings.php:487
+#: app/Services/EmailNotification/Settings.php:488
+#: app/Services/EmailNotification/Settings.php:505
 msgid "Ticket Reply – Reply"
 msgstr ""
 
@@ -3322,7 +3491,7 @@ msgstr ""
 msgid "Ticket Summary"
 msgstr ""
 
-#: app/Services/Helper.php:1158 app/Hooks/Handlers/PrivacyHandler.php:91
+#: app/Services/Helper.php:1167 app/Hooks/Handlers/PrivacyHandler.php:91
 msgid "Ticket Tags"
 msgstr ""
 
@@ -3357,10 +3526,10 @@ msgstr ""
 
 #: app/Modules/MCP/Tools/TicketTools.php:301
 #: app/Modules/MCP/Tools/TicketTools.php:542
-#: app/Modules/MCP/Tools/TicketTools.php:600
-#: app/Modules/MCP/Tools/TicketTools.php:630
-#: app/Modules/MCP/Tools/TicketTools.php:733
-#: app/Modules/MCP/Tools/TicketTools.php:763
+#: app/Modules/MCP/Tools/TicketTools.php:609
+#: app/Modules/MCP/Tools/TicketTools.php:639
+#: app/Modules/MCP/Tools/TicketTools.php:768
+#: app/Modules/MCP/Tools/TicketTools.php:798
 #: app/Modules/MCP/Tools/ResponseTools.php:188
 #: app/Modules/MCP/Tools/ResponseTools.php:327
 #: app/Modules/MCP/Tools/ManagementTools.php:349
@@ -3385,52 +3554,52 @@ msgstr ""
 msgid "Tickets Permissions"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:460
 #: app/Services/EmailNotification/Settings.php:478
+#: app/Services/EmailNotification/Settings.php:496
 msgid "Tickets – Advanced filter toggle"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:464
 #: app/Services/EmailNotification/Settings.php:482
+#: app/Services/EmailNotification/Settings.php:500
 msgid "Tickets – All Tickets"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:468
 #: app/Services/EmailNotification/Settings.php:486
+#: app/Services/EmailNotification/Settings.php:504
 msgid "Tickets – Bookmarks"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:462
 #: app/Services/EmailNotification/Settings.php:480
+#: app/Services/EmailNotification/Settings.php:498
 msgid "Tickets – Create Ticket"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:465
 #: app/Services/EmailNotification/Settings.php:483
+#: app/Services/EmailNotification/Settings.php:501
 msgid "Tickets – My Tickets"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:461
 #: app/Services/EmailNotification/Settings.php:479
+#: app/Services/EmailNotification/Settings.php:497
 msgid "Tickets – Refresh"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:463
 #: app/Services/EmailNotification/Settings.php:481
+#: app/Services/EmailNotification/Settings.php:499
 msgid "Tickets – Reset filter"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:469
+#: app/Services/EmailNotification/Settings.php:487
 msgid "Tickets – Toggle (Open, active, close, all)"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:466
 #: app/Services/EmailNotification/Settings.php:484
+#: app/Services/EmailNotification/Settings.php:502
 msgid "Tickets – Unassigned"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:467
 #: app/Services/EmailNotification/Settings.php:485
+#: app/Services/EmailNotification/Settings.php:503
 msgid "Tickets – Waiting for reply"
 msgstr ""
 
@@ -3451,7 +3620,7 @@ msgstr ""
 msgid "title cannot be empty"
 msgstr ""
 
-#: app/Http/Controllers/CustomerPortalController.php:123
+#: app/Http/Controllers/CustomerPortalController.php:133
 msgid "Title is required"
 msgstr ""
 
@@ -3459,15 +3628,21 @@ msgstr ""
 msgid "title is required"
 msgstr ""
 
-#: app/Http/Controllers/CustomerController.php:302
+#: app/Hooks/Handlers/CustomerPortalHandler.php:180
+msgid ""
+"Too many confirmation emails have been requested for this address. Please "
+"try again later."
+msgstr ""
+
+#: app/Http/Controllers/CustomerController.php:315
 msgid "Too many contact searches. Please try again in a few minutes."
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:275
+#: app/Http/Controllers/AuthController.php:280
 msgid "Too many login attempts. Please try again after 15 minutes."
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:500
+#: app/Http/Controllers/AuthController.php:487
 msgid "Too many password reset requests. Please try again after 15 minutes."
 msgstr ""
 
@@ -3484,12 +3659,12 @@ msgstr ""
 msgid "Too many verification code requests. Please try again later."
 msgstr ""
 
-#: app/Modules/StatModule.php:204
+#: app/Modules/StatModule.php:225
 msgid "Total Closed"
 msgstr ""
 
-#: app/Modules/StatModule.php:196
-#: app/Http/Controllers/ReportingController.php:440
+#: app/Modules/StatModule.php:217
+#: app/Http/Controllers/ReportingController.php:241
 msgid "Total Replies"
 msgstr ""
 
@@ -3501,7 +3676,7 @@ msgstr ""
 msgid "triggered automation"
 msgstr ""
 
-#: app/Services/Helper.php:998
+#: app/Services/Helper.php:1007
 msgid "Tutor LMS"
 msgstr ""
 
@@ -3513,7 +3688,7 @@ msgstr ""
 msgid "Unable to delete reCAPTCHA settings, try again"
 msgstr ""
 
-#: app/Http/Controllers/CustomerPortalController.php:191
+#: app/Http/Controllers/CustomerPortalController.php:196
 msgid ""
 "Unable to identify. Please make sure you have provided correct information."
 msgstr ""
@@ -3523,7 +3698,7 @@ msgstr ""
 msgid "Unable to send verification code. Please try again later."
 msgstr ""
 
-#: app/Models/Traits/AgentTrait.php:178
+#: app/Models/Traits/AgentTrait.php:179
 msgid "Unassigned Tickets"
 msgstr ""
 
@@ -3542,22 +3717,22 @@ msgstr ""
 msgid "Unsupported file submitted, allowed image file types are: %s"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:325
+#: app/Modules/MCP/AbilitiesRegistrar.php:326
 msgid ""
 "Update an existing saved reply's title, content, or product scope. Only the "
 "reply's creator (or an agent with settings-management permission) can update "
 "it."
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:324
+#: app/Modules/MCP/AbilitiesRegistrar.php:325
 msgid "Update Saved Reply"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:143
+#: app/Modules/MCP/AbilitiesRegistrar.php:144
 msgid "Update Ticket Properties"
 msgstr ""
 
-#: app/Modules/MCP/AbilitiesRegistrar.php:144
+#: app/Modules/MCP/AbilitiesRegistrar.php:145
 msgid ""
 "Update ticket properties like title, priority, status, product, mailbox, or "
 "assigned agent. Can change multiple fields at once. Use get-support-context "
@@ -3596,25 +3771,25 @@ msgid "Username"
 msgstr ""
 
 #. %s is the username
-#: app/Http/Controllers/AuthController.php:587
+#: app/Http/Controllers/AuthController.php:574
 #, php-format
 msgid "Username: %s"
 msgstr ""
 
 #: app/Hooks/Handlers/EmailVerificationHandler.php:125
-#: app/Hooks/Handlers/TwoFaHandler.php:246
+#: app/Hooks/Handlers/TwoFaHandler.php:251
 msgid "Verification Code"
 msgstr ""
 
 #. %s is the verification code
 #. %s is the two-factor authentication code
 #: app/Hooks/Handlers/EmailVerificationHandler.php:100
-#: app/Hooks/Handlers/TwoFaHandler.php:216
+#: app/Hooks/Handlers/TwoFaHandler.php:221
 #, php-format
 msgid "Verification Code: %s"
 msgstr ""
 
-#: app/Hooks/Handlers/TwoFaHandler.php:258
+#: app/Hooks/Handlers/TwoFaHandler.php:263
 msgid "Verify and Login"
 msgstr ""
 
@@ -3650,31 +3825,37 @@ msgstr ""
 msgid "View Tickets (Read Only)"
 msgstr ""
 
-#: app/Services/Helper.php:841
+#: app/Services/Helper.php:850
 msgid "Waiting Tickets"
 msgstr ""
 
-#: app/Modules/StatModule.php:273
+#: app/Modules/StatModule.php:302
 msgid "Waiting Today"
 msgstr ""
 
-#: app/Services/Helper.php:1075
+#: app/Hooks/Handlers/CustomerPortalHandler.php:186
+msgid ""
+"We could not send the confirmation email just now. Please try again in a few "
+"minutes."
+msgstr ""
+
+#: app/Services/Helper.php:1084
 msgid "WhatsApp"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:497
+#: app/Services/EmailNotification/Settings.php:515
 msgid "Windows"
 msgstr ""
 
-#: app/Services/Helper.php:1047
+#: app/Services/Helper.php:1056
 msgid "WishList Member"
 msgstr ""
 
-#: app/Services/Helper.php:963
+#: app/Services/Helper.php:972
 msgid "WooCommerce"
 msgstr ""
 
-#: app/Services/EmailNotification/Settings.php:417
+#: app/Services/EmailNotification/Settings.php:435
 msgid "WooCommerce Account Navigation"
 msgstr ""
 
@@ -3711,11 +3892,11 @@ msgstr ""
 msgid "You are already logged in. <a href=\"%s\">Go to support portal</a>"
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:213
+#: app/Http/Controllers/AuthController.php:218
 msgid "You are not allowed to login using this form"
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:474
+#: app/Http/Controllers/AuthController.php:461
 msgid "You are not allowed to reset password using this form"
 msgstr ""
 
@@ -3724,11 +3905,11 @@ msgid "You are not allowed to signup using this form"
 msgstr ""
 
 #. %d is the maximum number of files allowed per ticket
-#: app/Http/Controllers/UploaderController.php:111
+#: app/Http/Controllers/UploaderController.php:138
 msgid "You can upload a maximum of %d files."
 msgstr ""
 
-#: app/Modules/MCP/Tools/TicketTools.php:852
+#: app/Modules/MCP/Tools/TicketTools.php:887
 #, php-format
 msgid "You do not have access to the following ticket(s): %s"
 msgstr ""
@@ -3742,11 +3923,11 @@ msgstr ""
 msgid "You do not have access to this ticket"
 msgstr ""
 
-#: app/Http/Policies/PortalPolicy.php:38
+#: app/Http/Policies/PortalPolicy.php:39
 msgid "You do not have permission"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1578
+#: app/Http/Controllers/TicketController.php:1588
 msgid "You do not have permission to approve draft responses."
 msgstr ""
 
@@ -3754,7 +3935,7 @@ msgstr ""
 msgid "You do not have permission to assign agents"
 msgstr ""
 
-#: app/Http/Controllers/TicketController.php:1764
+#: app/Http/Controllers/TicketController.php:1774
 msgid "You do not have permission to change the ticket customer."
 msgstr ""
 
@@ -3766,12 +3947,20 @@ msgstr ""
 msgid "You do not have permission to delete this saved reply"
 msgstr ""
 
+#: app/Http/Policies/CustomerPolicy.php:52
+msgid "You do not have permission to manage customers."
+msgstr ""
+
+#: app/Modules/MCP/Tools/TicketTools.php:668
+msgid "You do not have permission to move this ticket to another mailbox."
+msgstr ""
+
 #: app/Http/Controllers/TicketController.php:778
 msgid "You do not have permission to perform this action"
 msgstr ""
 
 #: app/Http/Controllers/Controller.php:23
-#: app/Modules/MCP/AbilitiesRegistrar.php:474
+#: app/Modules/MCP/AbilitiesRegistrar.php:475
 msgid "You do not have permission to perform this action."
 msgstr ""
 
@@ -3783,28 +3972,42 @@ msgstr ""
 msgid "You do not have permission to update this saved reply"
 msgstr ""
 
-#: app/Http/Controllers/UploaderController.php:179
-#: app/Http/Controllers/UploaderController.php:187
+#: app/Http/Controllers/UploaderController.php:206
+#: app/Http/Controllers/UploaderController.php:214
 msgid "You do not have permission to upload a file"
 msgstr ""
 
-#: app/Services/CustomerPortalService.php:480
+#: app/Http/Controllers/UploaderController.php:114
+msgid "You do not have permission to upload a file to this ticket"
+msgstr ""
+
+#: app/Services/CustomerPortalService.php:484
 msgid "You do not have permission to view this support ticket"
 msgstr ""
 
-#: app/Hooks/Handlers/CustomerPortalHandler.php:29
+#: app/Hooks/Handlers/CustomerPortalHandler.php:30
 msgid "You don't have permission to access customer support portal"
 msgstr ""
 
-#: app/Http/Controllers/CustomerPortalController.php:390
+#: app/Http/Controllers/CustomerPortalController.php:395
 msgid "You have been logged out"
+msgstr ""
+
+#: app/Http/Policies/AgentPolicy.php:57
+msgid "You must be logged in to perform this action."
+msgstr ""
+
+#: app/Services/EmailClaimService.php:186
+msgid ""
+"You will be asked to sign in first, so this link only works for the account "
+"that requested it."
 msgstr ""
 
 #: app/Modules/MCP/Support/PermissionGate.php:58
 msgid "Your account does not have Fluent Support access."
 msgstr ""
 
-#: app/Http/Controllers/CustomerPortalController.php:65
+#: app/Http/Controllers/CustomerPortalController.php:61
 msgid "Your account is not active. Please contact support."
 msgstr ""
 
@@ -3818,7 +4021,7 @@ msgid "Your Feed Name"
 msgstr ""
 
 #. %1s is the site name
-#: app/Hooks/Handlers/TwoFaHandler.php:207
+#: app/Hooks/Handlers/TwoFaHandler.php:212
 #, php-format
 msgid "Your Login code for %1s"
 msgstr ""
@@ -3829,8 +4032,8 @@ msgstr ""
 
 #: app/Hooks/Handlers/TwoFaHandler.php:133
 #: app/Hooks/Handlers/TwoFaHandler.php:141
-#: app/Hooks/Handlers/TwoFaHandler.php:182
-#: app/Hooks/Handlers/TwoFaHandler.php:190
+#: app/Hooks/Handlers/TwoFaHandler.php:187
+#: app/Hooks/Handlers/TwoFaHandler.php:195
 msgid "Your provided code or url is not valid"
 msgstr ""
 
@@ -3839,7 +4042,8 @@ msgid "Your recaptcha details are already saved."
 msgstr ""
 
 #: app/Http/Controllers/AuthController.php:65
-#: app/Http/Controllers/AuthController.php:231
+#: app/Http/Controllers/AuthController.php:236
+#: app/Http/Controllers/CustomerPortalController.php:121
 msgid "Your recaptcha is not verified"
 msgstr ""
 
@@ -3873,12 +4077,16 @@ msgstr ""
 msgid "Your search has been saved successfully!"
 msgstr ""
 
+#: app/Hooks/Handlers/CustomerPortalHandler.php:179
+msgid "Your support email address has been updated."
+msgstr ""
+
 #: app/Http/Controllers/AuthController.php:103
-#: app/Http/Controllers/AuthController.php:149
+#: app/Http/Controllers/AuthController.php:154
 msgid "Your verification code has already been used. Please try again"
 msgstr ""
 
-#: app/Http/Controllers/AuthController.php:119
+#: app/Http/Controllers/AuthController.php:124
 msgid "Your verification code has been expired. Please try again"
 msgstr ""
 
@@ -3896,7 +4104,7 @@ msgstr ""
 msgid "Zip"
 msgstr ""
 
-#: app/Models/Customer.php:56 app/Models/Traits/CustomerTrait.php:149
-#: app/Models/Traits/CustomerTrait.php:151
+#: app/Models/Customer.php:56 app/Models/Traits/CustomerTrait.php:226
+#: app/Models/Traits/CustomerTrait.php:228
 msgid "Zip Code"
 msgstr ""

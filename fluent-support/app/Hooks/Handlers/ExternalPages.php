@@ -4,6 +4,7 @@ namespace FluentSupport\App\Hooks\Handlers;
 
 use FluentSupport\App\Models\Attachment;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Services\EmailClaimService;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Support\Arr;
 
@@ -39,7 +40,8 @@ class ExternalPages
 
         // Validate route value
         $methodMaps = [
-            'ticket' => 'handleTicketView'
+            'ticket'      => 'handleTicketView',
+            'email_claim' => 'handleEmailClaim'
         ];
 
         if (isset($methodMaps[$route])) {
@@ -50,6 +52,100 @@ class ExternalPages
         } else {
             wp_die('Invalid route', 'Not Found', ['response' => 404]);
         }
+    }
+
+    /**
+     * Request or confirm a move of the customer's support address onto the
+     * address their WordPress account now holds.
+     *
+     * Two steps arrive here. `fs_claim_action=send` asks for the confirmation
+     * mail and is nonced, because following it sends email and a bare GET with
+     * an effect is a link somebody can put in front of a signed-in customer.
+     * `fs_claim=<token>` is the link out of that mail; it carries its own
+     * signature, so no nonce applies, but it does require being signed in as
+     * the account that asked for it.
+     *
+     * @return void
+     */
+    public function handleEmailClaim()
+    {
+        $baseUrl = Helper::getPortalBaseUrl();
+
+        if (!$baseUrl) {
+            wp_die('Invalid route', 'Not Found', ['response' => 404]);
+        }
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- routing only; the send branch verifies a nonce and the confirm branch verifies a signature
+        $action = isset($_GET['fs_claim_action']) ? sanitize_text_field(wp_unslash($_GET['fs_claim_action'])) : '';
+
+        if ($action === 'send') {
+            $this->handleEmailClaimRequest();
+        }
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- the token is a signed secret delivered to the address being claimed
+        $token = isset($_GET['fs_claim']) ? sanitize_text_field(wp_unslash($_GET['fs_claim'])) : '';
+
+        if (!$token) {
+            $this->redirectToPortal('invalid');
+        }
+
+        if (!get_current_user_id()) {
+            // Reading the mail is only half the proof. Send them through login
+            // and back to the same link, so confirming still needs the account.
+            $returnUrl = add_query_arg([
+                'fs_view'  => 'email_claim',
+                'fs_claim' => $token
+            ], $baseUrl);
+
+            wp_safe_redirect(wp_login_url($returnUrl));
+            exit;
+        }
+
+        $resolved = EmailClaimService::resolveClaim($token);
+
+        if ($resolved['status'] !== 'ok') {
+            $this->redirectToPortal($resolved['status']);
+        }
+
+        EmailClaimService::apply($resolved['customer'], $resolved['email']);
+
+        $this->redirectToPortal('confirmed');
+    }
+
+    /**
+     * @return void
+     */
+    protected function handleEmailClaimRequest()
+    {
+        if (!get_current_user_id()) {
+            $this->redirectToPortal('invalid');
+        }
+
+        $nonce = isset($_GET['_wpnonce']) ? sanitize_text_field(wp_unslash($_GET['_wpnonce'])) : '';
+
+        if (!wp_verify_nonce($nonce, 'fs_email_claim_send')) {
+            $this->redirectToPortal('invalid');
+        }
+
+        $divergence = EmailClaimService::getDivergence();
+
+        if (!$divergence) {
+            $this->redirectToPortal('nothing_to_do');
+        }
+
+        $error = EmailClaimService::issue($divergence);
+
+        $this->redirectToPortal($error ?: 'sent');
+    }
+
+    /**
+     * @param string $status
+     * @return void
+     */
+    protected function redirectToPortal($status)
+    {
+        wp_safe_redirect(add_query_arg('fs_claim_result', $status, Helper::getPortalBaseUrl()));
+        exit;
     }
 
     public function handleTicketView()

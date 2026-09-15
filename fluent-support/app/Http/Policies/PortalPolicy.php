@@ -18,7 +18,8 @@ class PortalPolicy extends Policy
     public function verifyRequest(Request $request)
     {
         if ($request->get('on_behalf')) {
-            return PermissionManager::userCan(['fst_sensitive_data', 'fst_manage_other_tickets']);
+            return PermissionManager::userCan('fst_sensitive_data')
+                && PermissionManager::userCan('fst_manage_other_tickets');
         }
 
         $hasAccess = !!get_current_user_id();
@@ -65,10 +66,22 @@ class PortalPolicy extends Policy
         return $this->maybePublicSignedRequest($request);
     }
 
+    /**
+     * Agents need a write capability here: the ticket ones mirror createResponse(),
+     * the settings pair covers the editor's paste-to-upload.
+     *
+     * @param \FluentSupport\Framework\Http\Request\Request $request
+     * @return Boolean
+     */
     public function uploadTicketFiles(Request $request)
     {
-        if ($person = Helper::getCurrentAgent()) {
-            return true;
+        if (Helper::getCurrentAgent()) {
+            return PermissionManager::canManageTickets()
+                || PermissionManager::userCan([
+                    'fst_draft_reply',
+                    'fst_manage_settings',
+                    'fst_manage_saved_replies'
+                ]);
         }
 
         return $this->maybePublicSignedRequest($request);

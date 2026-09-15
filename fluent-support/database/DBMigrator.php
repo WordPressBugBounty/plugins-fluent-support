@@ -29,7 +29,7 @@ class DBMigrator
         DataMetrixMigrator::class,
         MetaMigrator::class,
         MailBoxMigrator::class,
-        ActivityMigrator::class
+        ActivityMigrator::class,
     ];
 
     public static function run($network_wide = false)
@@ -64,5 +64,51 @@ class DBMigrator
         foreach (static::$migrators as $class) {
             $class::migrate();
         }
+    }
+
+    // Version-gated re-run for in-place updates that never reactivate; locked so concurrent requests don't race.
+    public static function maybeMigrateDBChanges()
+    {
+        $currentDbVersion = get_option('fluent_support_db_version');
+
+        if ($currentDbVersion && !version_compare($currentDbVersion, FLUENT_SUPPORT_DB_VERSION, '<')) {
+            return;
+        }
+
+        if (!self::acquireMigrationLock()) {
+            return;
+        }
+
+        self::migrate();
+        update_option('fluent_support_db_version', FLUENT_SUPPORT_DB_VERSION, 'no');
+
+        self::releaseMigrationLock();
+    }
+
+    // MySQL advisory lock (zero-wait); fails open on NULL so a locking hiccup never blocks upgrades.
+    private static function acquireMigrationLock()
+    {
+        global $wpdb;
+
+        $acquired = $wpdb->get_var($wpdb->prepare("SELECT GET_LOCK(%s, 0)", self::getMigrationLockName()));
+
+        return $acquired === null || (string) $acquired === '1';
+    }
+
+    private static function releaseMigrationLock()
+    {
+        global $wpdb;
+
+        $wpdb->query($wpdb->prepare("SELECT RELEASE_LOCK(%s)", self::getMigrationLockName()));
+    }
+
+    private static function getMigrationLockName()
+    {
+        global $wpdb;
+
+        // GET_LOCK names are server-wide; scope to this site's DB and prefix.
+        $dbName = defined('DB_NAME') ? DB_NAME : '';
+
+        return 'fs_db_migration_' . md5($dbName . '|' . $wpdb->prefix);
     }
 }

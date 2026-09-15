@@ -835,7 +835,7 @@ class SettingsController extends Controller
             }, $settings['productMappings']);
         }
 
-        $productItems = Product::all()->map(function ($product) {
+        $productItems = Product::orderedByTitle()->get()->map(function ($product) {
             return [
                 'id'    => $product->id,
                 'title' => $product->title

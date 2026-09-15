@@ -445,7 +445,7 @@ class Menu
             'asset_url'                  => $assets,
             'support_agents'             => $agents,
             'agent_groups'               => $agentGroups,
-            'support_products'           => Product::select(['id', 'title'])->get(),
+            'support_products'           => Product::select(['id', 'title'])->orderedByTitle()->get(),
             'client_priorities'          => Helper::customerTicketPriorities(),
             'ticket_statuses'            => Helper::ticketStatuses(),
             'ticket_statuses_group'      => Helper::ticketStatusGroups(),
@@ -457,6 +457,9 @@ class Menu
             // double as the "is Fluent Support set up yet?" signal the setup wizard keys off.
             'has_mailboxes'              => MailBox::count() > 0,
             'me'                         => $me,
+            // Deleting a customer needs fst_sensitive_data plus administrator rights unless
+            // the site turns the administrator part off.
+            'customer_delete_requires_admin' => (bool) apply_filters('fluent_support/customer_delete_requires_admin', true),
             'pref'                       => [
                 'go_back_after_reply' => 'yes'
             ],
@@ -490,6 +493,8 @@ class Menu
 
         $appVars['has_pro'] = defined('FLUENTSUPPORTPRO_PLUGIN_VERSION');
         $appVars['version'] = FLUENT_SUPPORT_VERSION;
+        // Single source of truth for upgrade CTAs; the SPA only re-points utm_content on this.
+        $appVars['upgrade_url'] = Helper::getUpgradeUrl();
         if ($appVars['has_pro']) {
             $appVars['agent_feedback_rating'] = Helper::getBusinessSettings('agent_feedback_rating', 'no');
             $appVars['open_ai_integration'] = Helper::openAIIntegrationStatus();

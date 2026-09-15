@@ -213,15 +213,15 @@ class MailBoxService
 
         $ticketsQuery->where('mailbox_id', $boxId);
 
-        if ( $filters['customer_id'] ) {
+        if ( !empty($filters['customer_id']) ) {
             $ticketsQuery->where('customer_id', $filters['customer_id']);
         }
 
-        if ( $filters['product_id'] ) {
+        if ( !empty($filters['product_id']) ) {
             $ticketsQuery->where('product_id', $filters['product_id']);
         }
 
-        if ( $filters['ticket_title']  ) {
+        if ( !empty($filters['ticket_title']) ) {
             $ticketsQuery->where('title', 'LIKE', "%". $filters['ticket_title'] ."%");
         }
 

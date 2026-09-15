@@ -57,9 +57,15 @@ class AuthController extends Controller
          */
         do_action('fluent_support/before_signup_validation', $formData);
 
-        $checkRecaptchaAvailability = $this->isRecaptchaApplicable('signup_form');
-        if ($checkRecaptchaAvailability && !$formData['_email_verification_hash']) {
-            $validateCaptcha = ReCaptchaHandler::validateRecaptcha($formData['g-recaptcha-response']);
+        // the verification code is only submitted on the second step, after the customer has
+        // already passed the captcha and received the email; that step validates the hash
+        // against an issued record below, so the captcha can be skipped there. The first
+        // submit (which sends the verification email) always has to pass the captcha.
+        $isVerificationStep = !empty($formData['_email_verification_token']);
+
+        $checkRecaptchaAvailability = ReCaptchaHandler::isRecaptchaApplicable('signup_form');
+        if ($checkRecaptchaAvailability && !$isVerificationStep) {
+            $validateCaptcha = ReCaptchaHandler::validateRecaptcha($formData['g-recaptcha-response'] ?? '', null, null, 'signup');
             if (!$validateCaptcha) {
                 return $this->response([
                     'message' => __('Your recaptcha is not verified', 'fluent-support')
@@ -69,7 +75,7 @@ class AuthController extends Controller
 
         $this->validate($formData, $rules, $messages);
 
-        if (empty($formData['_email_verification_token'])) {
+        if (!$isVerificationStep) {
             $tokenHtml = EmailVerificationHandler::sendSignupEmailVerificationHtml($formData);
 
             return $this->response([
@@ -77,7 +83,7 @@ class AuthController extends Controller
             ]);
         } else {
             $token = $formData['_email_verification_token'];
-            $verificationHash = $formData['_email_verification_hash'];
+            $verificationHash = $formData['_email_verification_hash'] ?? '';
 
             $logHashMeta = Meta::where('object_type', 'fs_login_hashes',)
                 ->where('key', $verificationHash)
@@ -113,8 +119,13 @@ class AuthController extends Controller
             }
 
             // check if it got expired or not
+            // valid_till is written via gmdate() on a current_time('timestamp') basis (always
+            // UTC-equivalent, since WP resets the runtime timezone to UTC on every request), so
+            // it must be parsed back as UTC here - otherwise strtotime() would silently reinterpret
+            // it under whatever timezone a plugin/theme may have switched to via
+            // date_default_timezone_set() without restoring it, causing false expiry (or non-expiry)
             $validTill = $logHash['valid_till'] ?? '';
-            if (($logHash['used_count'] ?? 0) > 5 || ($validTill && strtotime($validTill) < current_time('timestamp'))) {
+            if (($logHash['used_count'] ?? 0) > 5 || ($validTill && strtotime($validTill . ' UTC') < current_time('timestamp'))) {
                 wp_send_json([
                     'message' => __('Your verification code has been expired. Please try again', 'fluent-support')
                 ], 422);
@@ -222,9 +233,9 @@ class AuthController extends Controller
 
         $data = $request->all();
 
-        $checkRecaptchaAvailability = $this->isRecaptchaApplicable('login_form');
+        $checkRecaptchaAvailability = ReCaptchaHandler::isRecaptchaApplicable('login_form');
         if ($checkRecaptchaAvailability) {
-            $validateCaptcha = ReCaptchaHandler::validateRecaptcha($data['g-recaptcha-response']);
+            $validateCaptcha = ReCaptchaHandler::validateRecaptcha($data['g-recaptcha-response'] ?? '', null, null, 'login');
 
             if (!$validateCaptcha) {
                 return $this->response([
@@ -348,24 +359,6 @@ class AuthController extends Controller
         } else {
             set_transient($rateLimitKey, $attempts + 1, 15 * MINUTE_IN_SECONDS);
         }
-    }
-
-    public function isRecaptchaApplicable($formName)
-    {
-        $reCaptchaSettingsData = Meta::where('object_type', '_fs_recaptcha_settings')->first();
-        if(!isset($reCaptchaSettingsData->value)){
-            return false;
-        }
-        $reCaptchaData = Helper::safeUnserialize($reCaptchaSettingsData->value, []);
-        if(!isset($reCaptchaData['is_enabled']) || !isset($reCaptchaData['formContainingReCaptcha'])){
-            return false;
-        }
-        $isEnabled = filter_var($reCaptchaData['is_enabled'], FILTER_VALIDATE_BOOLEAN);
-        if (!$isEnabled) {
-            return false;
-        }
-        $formContainingReCaptcha = $reCaptchaData['formContainingReCaptcha'];
-        return 'yes' === $formContainingReCaptcha[$formName];
     }
 
     private function nativeLoginHandler($user, $info, $redirectUrl = '')

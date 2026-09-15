@@ -563,10 +563,15 @@ class TicketTools
         $replyContent = wp_kses_post(MCPHelper::processContent($params['reply_content'] ?? '', $format));
         $internalNote = wp_kses_post(MCPHelper::processContent($params['internal_note'] ?? '', $format));
 
+        // TicketService::close() takes the admin UI's 'yes'/'no' string, not a
+        // bool - and it only treats the exact string 'no' as "notify", so an
+        // empty/absent value would close silently. Always send one or the other.
+        $silently = !empty($params['silent']) ? 'yes' : 'no';
+
         // Reply + close must be atomic. Without a transaction, a failure in
         // close() after the reply was created would leave the reply visible on
         // a still-open ticket.
-        (new Ticket())->getConnection()->transaction(function () use ($replyContent, $internalNote, $agent, $ticket) {
+        (new Ticket())->getConnection()->transaction(function () use ($replyContent, $internalNote, $agent, $ticket, $silently) {
             if ($replyContent) {
                 $data = [
                     'content'           => $replyContent,
@@ -576,7 +581,7 @@ class TicketTools
                 (new ResponseService())->createResponse($data, $agent, $ticket);
             }
 
-            (new TicketService())->close($ticket, $agent, $internalNote);
+            (new TicketService())->close($ticket, $agent, $internalNote, $silently);
         });
 
         $ticket->load(['customer', 'agent', 'product', 'mailbox', 'tags']);
@@ -584,6 +589,10 @@ class TicketTools
         $summary = $replyContent
             ? "Reply sent and ticket #{$ticket->id} closed"
             : "Ticket #{$ticket->id} closed";
+
+        if ($silently === 'yes') {
+            $summary .= ' silently (no close notification or automations fired)';
+        }
 
         return MCPHelper::envelope($summary, ['ticket' => MCPHelper::formatTicketForMCP($ticket)]);
     }
@@ -650,12 +659,38 @@ class TicketTools
 
             if ($field === 'mailbox_id') {
                 $mid = (int) $params['mailbox_id'];
+
+                // Same gate the mailbox switcher and the REST property endpoint
+                // use. Picking a mailbox at creation stays open to every agent.
+                if (!PermissionManager::currentUserCan('fst_manage_settings')) {
+                    return MCPHelper::error(
+                        'forbidden',
+                        __('You do not have permission to move this ticket to another mailbox.', 'fluent-support'),
+                        ['fields' => ['mailbox_id'], 'retryable' => false]
+                    );
+                }
+
                 if ($err = TicketAccessGuard::assertMailboxWritable($mid)) {
                     return $err;
                 }
                 if (!\FluentSupport\App\Models\MailBox::find($mid)) {
                     return MCPHelper::error('invalid_param', __('The specified mailbox does not exist', 'fluent-support'), ['fields' => ['mailbox_id'], 'next_step' => 'Use get-support-context to see available mailboxes and their IDs']);
                 }
+
+                // A ticket must not land in a mailbox its assignee is restricted
+                // from. Skipped when agent_id is also set, since
+                // resolveAssignmentTarget then checks the incoming agent instead.
+                if ($ticket->agent_id && !isset($params['agent_id'])) {
+                    $assignedAgent = $ticket->agent;
+                    if ($assignedAgent && TicketAccessGuard::assertAssignableAgent($ticket, $assignedAgent, $mid)) {
+                        return MCPHelper::error(
+                            'forbidden',
+                            __('The assigned agent is restricted from the selected mailbox. Reassign the ticket before moving it.', 'fluent-support'),
+                            ['fields' => ['mailbox_id'], 'next_step' => 'Pass agent_id in the same call to reassign, or assign the ticket to an unrestricted agent first']
+                        );
+                    }
+                }
+
                 $ticket->mailbox_id = $mid;
                 $changed = true;
                 continue;

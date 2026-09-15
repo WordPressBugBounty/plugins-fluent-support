@@ -5,6 +5,7 @@ namespace FluentSupport\App\Services\ThirdParty;
 use Exception;
 use FluentSupport\App\Models\Agent;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\App\Services\Tickets\ResponseService;
 use FluentSupport\App\Services\Tickets\TicketService;
 
@@ -36,6 +37,25 @@ class HandleTelegramEvent
             return false;
         }
 
+        $ticket = Ticket::find($responseData['ticket_id']);
+
+        if (!$ticket) {
+            return false;
+        }
+
+        $agent = Agent::find($responseData['agent_id']);
+
+        if (!$agent) {
+            return false;
+        }
+
+        // The agent comes from the Telegram sender id, not a logged-in user, so check
+        // access explicitly: every mailbox notifies the same chat, and an agent excluded
+        // from a box must not reply to or close that box's tickets from here.
+        if (!(new AgentTicketAccess())->canAccess($agent, $ticket)) {
+            return false;
+        }
+
         $data = [
             'conversation_type' => 'response',
             'content'           => $responseData['response_text'],
@@ -44,19 +64,11 @@ class HandleTelegramEvent
 
         if(!empty($data['content'])) {
             // Create the response
-            $this->createResponse($data, $responseData['ticket_id'], $responseData['agent_id']);
+            (new ResponseService)->createResponse($data, $agent, $ticket);
         }
 
-        if(!empty($responseData['command'])) {
-            $command = $responseData['command'];
-
-            if($command == 'close_ticket') {
-                $ticket = Ticket::find($responseData['ticket_id']);
-                $agent = Agent::find($responseData['agent_id']);
-                if($ticket && $agent) {
-                    (new TicketService())->close( $ticket, $agent );
-                }
-            }
+        if(!empty($responseData['command']) && $responseData['command'] == 'close_ticket') {
+            (new TicketService())->close($ticket, $agent);
         }
 
         return $data;
@@ -120,29 +132,5 @@ class HandleTelegramEvent
         } else {
             return $responseData;
         }
-    }
-
-    /**
-     * createResponse method will create the response in a ticket
-     * @param array $data
-     * @param int $ticket_id
-     * @param int $agent_id
-     * @return array
-     */
-    private function createResponse ($data, $ticketId, $agentId)
-    {
-        $ticket = Ticket::find($ticketId);
-
-        if ( !$ticket ) {
-            throw new \Exception('No ticket found', 400);
-        }
-
-        $agent = Agent::find($agentId);
-
-        if ( !$agent ) {
-            throw new \Exception('No Agent found', 400);
-        }
-
-        (new ResponseService)->createResponse($data, $agent, $ticket);
     }
 }

@@ -3,6 +3,7 @@
 namespace FluentSupport\App\Http\Controllers;
 
 use Exception;
+use FluentSupport\App\Hooks\Handlers\ReCaptchaHandler;
 use FluentSupport\App\Http\Requests\TicketResponseRequest;
 use FluentSupport\App\Models\Product;
 use FluentSupport\App\Models\Ticket;
@@ -28,12 +29,7 @@ class CustomerPortalController extends Controller
     public function getTickets(Request $request)
     {
 
-        $onBehalf = $request->get('on_behalf', []);
-        if ($onBehalf) {
-            $onBehalf = array_map(function ($item) {
-                return sanitize_text_field($item);
-            }, $onBehalf);
-        }
+        $onBehalf = $this->sanitizeOnBehalf($request);
 
         $userIP = $request->getIp();
         $requestedStatus = $request->getSafe('filter_type', 'sanitize_text_field');
@@ -60,7 +56,7 @@ class CustomerPortalController extends Controller
             ];
         }
 
-        if ($customer->status !== 'active') {
+        if (!$customer->canAccessPortal()) {
             return $this->sendError([
                 'message'    => __('Your account is not active. Please contact support.', 'fluent-support'),
                 'error_type' => '403'
@@ -114,6 +110,20 @@ class CustomerPortalController extends Controller
      */
     public function createTicket(Request $request)
     {
+        if (ReCaptchaHandler::isRecaptchaApplicable('ticket_form')) {
+            $captchaResponse = $request->getSafe('g-recaptcha-response', 'sanitize_text_field');
+            $isValidCaptcha = $captchaResponse && ReCaptchaHandler::validateRecaptcha(
+                $captchaResponse, null, null, 'create_ticket'
+            );
+
+            if (!$isValidCaptcha) {
+                return $this->sendError([
+                    'message'    => __('Your recaptcha is not verified', 'fluent-support'),
+                    'error_type' => '422'
+                ], 422);
+            }
+        }
+
         $dataRules = $this->app->applyCustomFilters('custom_field_required_before_ticket_create', [
             'required_fields' => [
                 'title'   => 'required',
@@ -169,18 +179,13 @@ class CustomerPortalController extends Controller
 
         $data['title'] = sanitize_text_field($data['title']);
         $data['content'] = wp_kses_post($data['content']);
+        $data['custom_data'] = $customData;
 
-        $onBehalf = $request->get('on_behalf', []);
+        $onBehalf = $this->sanitizeOnBehalf($request);
         $userIP = $request->getIp();
 
-        if ($onBehalf) {
-            $onBehalf = array_map(function ($item) {
-                return sanitize_text_field($item);
-            }, $onBehalf);
-
-            if (!empty($onBehalf['last_ip_address'])) {
-                $userIP = $onBehalf['last_ip_address'];
-            }
+        if (!empty($onBehalf['last_ip_address'])) {
+            $userIP = $onBehalf['last_ip_address'];
         }
 
         try {
@@ -352,7 +357,7 @@ class CustomerPortalController extends Controller
      */
     public function getPublicOptions()
     {
-        $products = Product::select(['id', 'title'])->get();
+        $products = Product::select(['id', 'title'])->orderedByTitle()->get();
 
         return [
             'support_products'           => $products,
@@ -394,19 +399,41 @@ class CustomerPortalController extends Controller
     private function getCustomerAdditionalData($request)
     {
 
-        $onBehalf = $request->get('on_behalf', []);
-        if ($onBehalf) {
-            $onBehalf = array_map(function ($item) {
-                return sanitize_text_field($item);
-            }, $onBehalf);
-        }
-
         $customerAdditionalData = [
             'intended_ticket_hash' => $request->getSafe('intended_ticket_hash', 'sanitize_text_field'),
-            'on_behalf'            => $onBehalf,
+            'on_behalf'            => $this->sanitizeOnBehalf($request),
             'user_ip'              => $request->getIp()
         ];
 
         return $customerAdditionalData;
+    }
+
+    /**
+     * Read the `on_behalf` identity payload from the request in a predictable shape.
+     * Only an array of scalars is accepted; anything else (a scalar, or nested
+     * arrays) is discarded so callers can never hand a non-string to
+     * sanitize_text_field(). An empty result makes resolveCustomer() fall back to
+     * the logged-in user instead of a request-supplied identity.
+     *
+     * @param Request $request
+     * @return array
+     */
+    private function sanitizeOnBehalf($request)
+    {
+        $onBehalf = $request->get('on_behalf', []);
+
+        if (!is_array($onBehalf)) {
+            return [];
+        }
+
+        $sanitized = [];
+
+        foreach ($onBehalf as $key => $value) {
+            if (is_scalar($value)) {
+                $sanitized[sanitize_text_field($key)] = sanitize_text_field($value);
+            }
+        }
+
+        return $sanitized;
     }
 }

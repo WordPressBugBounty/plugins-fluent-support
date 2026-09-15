@@ -25,6 +25,83 @@ trait CustomerTrait
     ];
 
     /**
+     * Whether this customer is barred from support altogether.
+     *
+     * Status is read as an allow list rather than a test for 'inactive'. The
+     * codebase previously mixed `!== 'active'` and `== 'inactive'` across eight
+     * call sites, so a status added later would have blocked some paths and
+     * silently passed others. With an allow list, any new status blocks
+     * everywhere until it is explicitly permitted.
+     *
+     * @return bool
+     */
+    public function isBlocked()
+    {
+        // Some imported rows carry an empty status. The column default is
+        // 'active', so read empty the same way instead of locking them out.
+        $status = $this->status ?: 'active';
+
+        return $status !== 'active';
+    }
+
+    /**
+     * Records that no WordPress account is linked to.
+     *
+     * Asked in several places -- adopting records at registration, finding the
+     * records an address change stranded -- so the definition lives here rather
+     * than being spelled out at each call site. Unlinked reads as NULL or 0:
+     * the column is nullable, but data assembled from an integration can carry
+     * a zero, and a record that answered "unlinked" in one place and "linked"
+     * in another is how identity bugs start.
+     *
+     * @param \FluentSupport\Framework\Database\Orm\Builder $query
+     * @return \FluentSupport\Framework\Database\Orm\Builder
+     */
+    public function scopeUnclaimed($query)
+    {
+        return $query->where(function ($q) {
+            $q->whereNull('user_id')->orWhere('user_id', 0);
+        });
+    }
+
+    /**
+     * Records that belong to a WordPress account.
+     *
+     * @param \FluentSupport\Framework\Database\Orm\Builder $query
+     * @return \FluentSupport\Framework\Database\Orm\Builder
+     */
+    public function scopeClaimed($query)
+    {
+        return $query->whereNotNull('user_id')->where('user_id', '!=', 0);
+    }
+
+    /**
+     * Whether this customer may use the customer portal.
+     *
+     * @return bool
+     */
+    public function canAccessPortal()
+    {
+        return !$this->isBlocked();
+    }
+
+    /**
+     * Whether Fluent Support may send this customer a notification.
+     *
+     * Deliberately a separate question from portal access even though both
+     * currently reduce to the same status check. Reaching the portal is about
+     * who is asking; sending mail is about whether the address on file is one
+     * we should be writing to. An email verification policy would change this
+     * one without touching the other.
+     *
+     * @return bool
+     */
+    public function canReceiveNotifications()
+    {
+        return !$this->isBlocked();
+    }
+
+    /**
      * This getCustomers method will return all customers
      * @param string $search
      * @param string $status
@@ -323,9 +400,26 @@ trait CustomerTrait
             }
         }
 
+        $previousEmail = (string) $customer->email;
+
         static::where('id', $customer->id)->update($data);
 
-        return static::findOrFail($customerId);
+        $updated = static::findOrFail($customerId);
+
+        // An agent moving the address has the same consequence as any other
+        // proven move, and this was the one path that skipped it. Signed ticket
+        // links already delivered to the previous inbox keep authorising read,
+        // reply, close and reopen until the hash they carry stops matching, so
+        // correcting a customer's address left whoever holds the old inbox with
+        // working access to every one of their tickets.
+        //
+        // The update above is a query-builder write, which fires no model
+        // events, so this cannot be left to Ticket::updating either.
+        if (strtolower(trim($previousEmail)) !== strtolower(trim((string) $updated->email))) {
+            ProfileInfoService::onProvenEmailChange($updated, $previousEmail, 'agent');
+        }
+
+        return $updated;
     }
 
     /**

@@ -21,11 +21,7 @@ return function ($file) {
     add_action('plugins_loaded', function () use ($file) {
         $application = new Application($file);
 
-        $currentDbVersion = get_option('fluent_support_db_version');
-        if (!$currentDbVersion || version_compare($currentDbVersion, FLUENT_SUPPORT_DB_VERSION, '<')) {
-            \FluentSupport\Database\DBMigrator::run();
-            update_option('fluent_support_db_version', FLUENT_SUPPORT_DB_VERSION, 'no');
-        }
+        \FluentSupport\Database\DBMigrator::maybeMigrateDBChanges();
 
         do_action('fluent_support_loaded', $application);
         do_action('fluent_support_addons_loaded', $application);
@@ -62,12 +58,23 @@ return function ($file) {
 
             /*
              * The below schedule is powered by Action Scheduler by WooCommerce
-             * It will run every 30 minutes.
+             * It will run every 30 minutes. Only schedule it while something is
+             * actually listening (currently only Fluent Support Pro's storage
+             * token refresh / email piping retry) — otherwise it fires with no
+             * callback to run. Any future free-tier listener added via
+             * add_action('fluent_support_half_hourly', ...) makes this schedule
+             * itself automatically, with no change needed here.
              */
-            if (false === as_next_scheduled_action('fluent_support_half_hourly')) {
-                as_schedule_recurring_action(time(), 1800, 'fluent_support_half_hourly', [], 'fluent-support', true);
-            }
+            $hasListener = has_action('fluent_support_half_hourly');
+            $nextRun     = as_next_scheduled_action('fluent_support_half_hourly', [], 'fluent-support');
 
+            if ($hasListener) {
+                if (false === $nextRun) {
+                    as_schedule_recurring_action(time(), 1800, 'fluent_support_half_hourly', [], 'fluent-support', true);
+                }
+            } elseif (false !== $nextRun) {
+                as_unschedule_all_actions('fluent_support_half_hourly', [], 'fluent-support');
+            }
         });
 
     });

@@ -47,6 +47,16 @@ class Product extends Model
     }
 
     /**
+     * Local scope to order products alphabetically by title
+     * @param $query
+     * @return mixed
+     */
+    public function scopeOrderedByTitle($query)
+    {
+        return $query->orderBy('title', 'ASC');
+    }
+
+    /**
      * This `getProducts` method will return the list of products
      * @param string $search
      * @return array
@@ -54,7 +64,7 @@ class Product extends Model
     public function getProducts ( $search )
     {
         return [
-          'products' => $this->orderBy('id', 'DESC')->searchBy($search)->paginate()
+          'products' => $this->orderedByTitle()->searchBy($search)->paginate()
         ];
     }
 

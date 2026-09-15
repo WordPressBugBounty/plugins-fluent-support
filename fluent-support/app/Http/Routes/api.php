@@ -171,13 +171,6 @@ $router->prefix('agent-groups')->withPolicy('AdminSensitivePolicy')->group(funct
 });
 
 $router->prefix('reports')->withPolicy('ReportPolicy')->group(function ($router) {
-    $router->get('/', 'ReportingController@getOverallReports');
-    $router->get('/tickets-growth', 'ReportingController@getTicketsChart');
-    $router->get('/tickets-resolve-growth', 'ReportingController@getResolveChart');
-    $router->get('/response-growth', 'ReportingController@getResponseChart');
-    $router->get('/agents-summary', 'ReportingController@getAgentsSummary');
-    $router->get('/day-time-stats', 'ReportingController@dayTimeStats');
-    $router->get('/ticket-response-stats', 'ReportingController@ticketResponseStats');
     $router->get('/stats', 'ReportingController@getStats');
 });
 
@@ -188,28 +181,7 @@ $router->prefix('my-reports')->withPolicy('AgentTicketPolicy')->group(function (
     $router->get('/my-summary', 'ReportingController@getPersonalSummary');
 });
 
-$router->prefix('product-reports')->withPolicy('AdminSensitivePolicy')->group(function ($router) {
-    $router->get('/tickets-growth', 'ReportingController@getTicketsChart');
-    $router->get('/tickets-resolve-growth', 'ReportingController@getResolveChart');
-    $router->get('/response-growth', 'ReportingController@getResponseGrowthChart');
-    $router->get('/product-reports-summary', 'ReportingController@getProductsSummary');
-});
-
-$router->prefix('mailbox-reports')->withPolicy('AdminSensitivePolicy')->group(function ($router) {
-    $router->get('/tickets-growth', 'ReportingController@getTicketsChart');
-    $router->get('/tickets-resolve-growth', 'ReportingController@getResolveChart');
-    $router->get('/response-growth', 'ReportingController@getResponseGrowthChart');
-    $router->get('/mailbox-reports-summary', 'ReportingController@getMailBoxesSummary');
-});
-
-$router->prefix('agent-group-reports')->withPolicy('AdminSensitivePolicy')->group(function ($router) {
-    $router->get('/tickets-growth', 'ReportingController@getTicketsChart');
-    $router->get('/tickets-resolve-growth', 'ReportingController@getResolveChart');
-    $router->get('/response-growth', 'ReportingController@getResponseChart');
-    $router->get('/agent-groups-summary', 'ReportingController@getAgentGroupsSummary');
-});
-
-$router->prefix('customers')->withPolicy('AdminSensitivePolicy')->group(function ($router) {
+$router->prefix('customers')->withPolicy('CustomerPolicy')->group(function ($router) {
     $router->get('/', 'CustomerController@index');
     $router->post('/', 'CustomerController@create');
     $router->get('/customerField/{customer_id}', 'CustomerController@customerField')->int('customer_id');
@@ -267,6 +239,7 @@ $router->prefix('fluent-bot')->withPolicy('AgentTicketPolicy')->group(function (
     $router->post('/{id}/chat-id', 'FluentBotController@saveChatId')->int('id');
     $router->delete('/{id}/chat-id', 'FluentBotController@deleteChatId')->int('id');
     $router->get('/{id}/chat-messages', 'FluentBotController@getChatMessages')->int('id');
+    $router->get('/{id}/chat-stream', 'FluentBotController@resumeChatStream')->int('id');
     $router->get('/{id}/conversations', 'FluentBotController@getConversations')->int('id');
     $router->post('/{id}/conversations/switch', 'FluentBotController@switchConversation')->int('id');
     $router->get('/{id}/context-selection', 'FluentBotController@getContextSelection')->int('id');

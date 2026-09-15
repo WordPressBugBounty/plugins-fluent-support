@@ -71,8 +71,10 @@ class CustomerPortalService
 
         $data = $this->onlyAllowedPortalTicketFields($data);
 
-        $data['title'] = sanitize_text_field(wp_unslash($data['title']));
-        $data['content'] = wp_specialchars_decode(wp_unslash(wp_kses_post($data['content'])));
+        // Input is already unslashed at the request boundary; sanitize only, so
+        // literal backslashes in the title and body survive.
+        $data['title'] = sanitize_text_field($data['title']);
+        $data['content'] = wp_specialchars_decode(wp_kses_post($data['content']));
         $data['customer_id'] = $customer->id;
         $data['product_source'] = 'local';
         $data['mailbox_id'] = $this->resolveMailboxId($mailboxId);
@@ -119,7 +121,9 @@ class CustomerPortalService
      */
     public function createResponse($customerAdditionalData, $ticketId, $data)
     {
-        $data['content'] = wp_specialchars_decode(wp_unslash($data['content']));
+        // Input is already unslashed at the request boundary and ResponseService
+        // sanitizes the content; unslashing here stripped literal backslashes.
+        $data['content'] = wp_specialchars_decode($data['content']);
         $data['conversation_type'] = 'response';
 
         $ticket = Ticket::with(['customer'])->wherePublicIdentifier($ticketId)->firstOrFail();
@@ -256,7 +260,7 @@ class CustomerPortalService
         if (defined('FLUENTSUPPORTPRO')) {
             $customData = Arr::get($data, 'custom_data');
             if ($customData) {
-                $customData = wp_unslash($customData);
+                // Already unslashed at the request boundary.
                 $ticket->syncCustomFields($customData);
             }
         }
@@ -274,7 +278,7 @@ class CustomerPortalService
             throw new \Exception(esc_html__('Customer not found', 'fluent-support'));
         }
 
-        if ($customer->status == 'inactive') {
+        if (!$customer->canAccessPortal()) {
             throw new \Exception(esc_html__('Sorry, You do not have access to customer portal', 'fluent-support'));
         }
     }
@@ -465,7 +469,7 @@ class CustomerPortalService
             throw new \Exception(esc_html__('Sorry, You do not have permission to this support ticket', 'fluent-support'));
         }
 
-        if ($customer->status == 'inactive') {
+        if (!$customer->canAccessPortal()) {
             throw new \Exception(esc_html__('Sorry, You do not have access to customer portal', 'fluent-support'));
         }
 

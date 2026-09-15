@@ -170,13 +170,17 @@ class AgentController extends Controller
     /**
      * resetAvatar method will restore a Support Staff avatar
      * For a successful upload it's required to send file object, Support Staff id and the user type(Support Staff)
-     * @param Agent $agent
-     * @param $agent_id
+     *
+     * No Agent type-hint here: route-model binding resolves inside the
+     * permission callback, before any policy runs, which lets unauthenticated
+     * callers probe agent ID existence (FS-PERM-001). Resolve after auth.
+     * @param int|string $agent
      * @return array
      */
-    public function resetAvatar(Agent $agent)
+    public function resetAvatar($agent)
     {
         try {
+            $agent = Agent::findOrFail((int) $agent);
             $agent->restoreAvatar();
 
             return [
@@ -224,7 +228,9 @@ class AgentController extends Controller
         ];
 
         if ($request->has('agent_signature')) {
-            $data['agent_signature'] = wp_kses_post(wp_unslash($request->get('agent_signature', '')));
+            // Already unslashed at the request boundary; sanitize only, so literal
+            // backslashes in the signature survive.
+            $data['agent_signature'] = wp_kses_post($request->get('agent_signature', ''));
         }
 
         if ($request->has('agent_signature_enabled')) {

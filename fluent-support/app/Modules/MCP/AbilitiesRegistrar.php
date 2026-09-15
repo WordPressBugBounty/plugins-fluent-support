@@ -21,7 +21,7 @@ class AbilitiesRegistrar
         self::$definitions = [
             'fluent-support/list-tickets' => [
                 'label'       => __('List Support Tickets', 'fluent-support'),
-                'description' => __('List and filter support tickets. Returns ticket summaries with content preview, customer, agent, product, and tags inline — no need to call get-ticket for each. Each row carries triage signals so you can sweep a backlog page without opening tickets: last_reply_by ("agent" | "customer" | null) and response_count. last_reply_by="customer" means the customer spoke last, so the ticket is awaiting an agent reply (this is the per-ticket value behind the waiting_for_reply filter); "agent" means we replied and the ball is in the customer\'s court. The original ticket message counts as the customer speaking, so a brand-new ticket with response_count=0 still resolves to last_reply_by="customer" (correctly — it is awaiting an agent) rather than null; null only occurs on legacy-imported tickets with no reply history at all. On open tickets this is your "is it waiting on us?" signal; on closed tickets it just reflects who spoke last. response_count is the number of replies made after ticket creation (the original message and internal notes are not counted, so response_count=0 does not imply last_reply_by is null). An optional customer_summary line may be present when an integration provides one (e.g. plan/usage info) — treat its absence as normal. For triage: use sort_by=waiting_since, order=ASC, waiting_for_reply=true. For a specific customer\'s tickets, prefer get-customer-tickets instead. Customer name and email are included for all agents with fst_view_tickets — agents need customer context to work their queue. For a multi-page sweep where you act on tickets as you go (replying/closing shifts waiting_since), use meta.paging.next_cursor from each response as the next call\'s cursor instead of incrementing page — this is immune to rows shifting position mid-sweep; plain page/per_page is fine for a one-off fetch.', 'fluent-support'),
+                'description' => __('List and filter support tickets. Returns ticket summaries with content preview, customer, agent, product, and tags inline — no need to call get-ticket for each. Each row carries triage signals so you can sweep a backlog page without opening tickets: last_reply_by ("agent" | "customer" | null) and response_count. last_reply_by="customer" means the customer spoke last, so the ticket is awaiting an agent reply (this is the per-ticket value behind the waiting_for_reply filter); "agent" means we replied and the ball is in the customer\'s court. The original ticket message counts as the customer speaking, so a brand-new ticket with response_count=0 still resolves to last_reply_by="customer" (correctly — it is awaiting an agent) rather than null; null only occurs on legacy-imported tickets with no reply history at all. On open tickets this is your "is it waiting on us?" signal; on closed tickets it just reflects who spoke last. response_count is the number of replies made after ticket creation (the original message and internal notes are not counted, so response_count=0 does not imply last_reply_by is null). An optional customer_summary line may be present when an integration provides one (e.g. plan/usage info) — treat its absence as normal. For triage: use sort_by=waiting_since, order=ASC, waiting_for_reply=true. For a specific customer\'s tickets, prefer get-customer-tickets instead. Customer name and email are included for all agents with the "View Tickets (Read Only)" permission — agents need customer context to work their queue. For a multi-page sweep where you act on tickets as you go (replying/closing shifts waiting_since), use meta.paging.next_cursor from each response as the next call\'s cursor instead of incrementing page — this is immune to rows shifting position mid-sweep; plain page/per_page is fine for a one-off fetch.', 'fluent-support'),
                 'input_schema' => [
                     'type'       => 'object',
                     'properties' => [
@@ -53,7 +53,7 @@ class AbilitiesRegistrar
 
             'fluent-support/get-ticket' => [
                 'label'       => __('Get Ticket Details', 'fluent-support'),
-                'description' => __('Get full ticket details with conversation thread, customer history (total/open tickets, first seen), previous tickets, custom fields, purchase history (WooCommerce/FluentCart), and CRM data (FluentCRM tags/lists). The thread is paginated: 50 responses per page, most recent first. Check responses_meta.has_more and increment response_page to fetch older messages. Customer name and email are included for all agents with fst_view_tickets — agents need customer context to work their queue.', 'fluent-support'),
+                'description' => __('Get full ticket details with conversation thread, customer history (total/open tickets, first seen), previous tickets, custom fields, purchase history (WooCommerce/FluentCart), and CRM data (FluentCRM tags/lists). The thread is paginated: 50 responses per page, most recent first. Check responses_meta.has_more and increment response_page to fetch older messages. Customer name and email are included for all agents with the "View Tickets (Read Only)" permission — agents need customer context to work their queue.', 'fluent-support'),
                 'input_schema' => [
                     'type'       => 'object',
                     'properties' => [
@@ -101,7 +101,7 @@ class AbilitiesRegistrar
                         'content'        => ['type' => 'string', 'description' => 'Response message content (visible to customer). Format controlled by content_format (default: markdown). Not required if saved_reply_id is provided.'],
                         'content_format' => ['type' => 'string', 'enum' => ['markdown', 'html', 'text'], 'default' => 'markdown', 'description' => 'Format of the content field. markdown (default): Markdown converted to HTML. html: passed through as-is. text: plain text wrapped in paragraphs.'],
                         'saved_reply_id' => ['type' => 'integer', 'description' => 'Use a saved reply by ID (use list-saved-replies to find IDs). Content overrides saved reply if both provided.'],
-                        'assignee_id'    => ['type' => 'integer', 'description' => 'Optional. Assign the ticket to this agent as part of the reply (requires fst_assign_agents; use get-support-context for agent IDs). If omitted and the ticket is unassigned, it is auto-assigned to you.'],
+                        'assignee_id'    => ['type' => 'integer', 'description' => 'Optional. Assign the ticket to this agent as part of the reply (requires the "Assign Agents" permission; use get-support-context for agent IDs). If omitted and the ticket is unassigned, it is auto-assigned to you.'],
                         'close_ticket'   => ['type' => 'boolean', 'default' => false, 'description' => 'Close the ticket after replying'],
                     ],
                     'required' => ['ticket_id'],
@@ -111,7 +111,7 @@ class AbilitiesRegistrar
 
             'fluent-support/close-ticket' => [
                 'label'       => __('Close Ticket', 'fluent-support'),
-                'description' => __('Close a ticket. Optionally send a final customer-visible reply and/or an internal note in the same call. This is the simplest way to close — use it instead of reply-to-ticket when closing is the primary intent.', 'fluent-support'),
+                'description' => __('Close a ticket. Optionally send a final customer-visible reply and/or an internal note in the same call. This is the simplest way to close — use it instead of reply-to-ticket when closing is the primary intent. Set silent=true to close without firing the close notification or any automations bound to it (the same as "Close Silently" in the admin UI) — useful for tidying up spam, duplicates, or a stale backlog.', 'fluent-support'),
                 'input_schema' => [
                     'type'       => 'object',
                     'properties' => [
@@ -119,6 +119,7 @@ class AbilitiesRegistrar
                         'reply_content'  => ['type' => 'string', 'description' => 'Optional final reply visible to the customer (sent before closing). Format controlled by content_format (default: markdown).'],
                         'internal_note'  => ['type' => 'string', 'description' => 'Optional internal note for the closure (visible to agents only). Format controlled by content_format (default: markdown).'],
                         'content_format' => ['type' => 'string', 'enum' => ['markdown', 'html', 'text'], 'default' => 'markdown', 'description' => 'Format of reply_content and internal_note. markdown (default): Markdown converted to HTML. html: passed through as-is. text: plain text wrapped in paragraphs.'],
+                        'silent'         => ['type' => 'boolean', 'default' => false, 'description' => 'Close silently: skip the ticket-closed notification email and any workflows/integrations hooked to ticket closure. Does not suppress reply_content — a reply passed in the same call is still sent to the customer as normal; only the closure itself goes unannounced. Use for spam, duplicates, tickets resolved elsewhere, or bulk backlog cleanup where a closure email would confuse the customer.'],
                     ],
                     'required' => ['ticket_id'],
                 ],
@@ -150,8 +151,8 @@ class AbilitiesRegistrar
                         'priority'   => ['type' => 'string', 'enum' => ['low', 'normal', 'medium', 'high', 'critical'], 'description' => 'New priority. Aliases: low=normal, high=critical'],
                         'status'     => ['type' => 'string', 'enum' => ['new', 'active'], 'description' => 'New status'],
                         'product_id' => ['type' => 'integer', 'description' => 'New product ID (use get-support-context to find IDs)'],
-                        'mailbox_id' => ['type' => 'integer', 'description' => 'New mailbox ID (use get-support-context to find IDs)'],
-                        'agent_id'   => ['type' => 'integer', 'description' => 'Assign to agent ID (use get-support-context to find IDs, requires fst_assign_agents permission)'],
+                        'mailbox_id' => ['type' => 'integer', 'description' => 'Move the ticket to this mailbox (use get-support-context to find IDs, requires the "Manage Overall Settings" permission)'],
+                        'agent_id'   => ['type' => 'integer', 'description' => 'Assign to agent ID (use get-support-context to find IDs, requires the "Assign Agents" permission)'],
                     ],
                     'required' => ['ticket_id'],
                 ],

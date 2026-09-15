@@ -3,7 +3,7 @@ Contributors: techjewel, wpmanageninja, adreastrian
 Tags: wordpress support ticket, Support Ticket, support plugin, helpdesk, customer support plugin
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 2.3.2
+Stable tag: 2.4.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -286,6 +286,34 @@ No external connections are established, and all processing occurs within your o
 9. All Customers
 
 == Changelog ==
+= 2.4.0 (Date: September 15, 2026) =
+* Added: Advanced Reports suite (Pro) — Ticket Overview, Agent Performance, Product Insight, Business Boxes and Activity reports with date-range filters and comparison charts
+* Added: AI Ticket Audit report (Pro) — audit tickets with OpenAI, Gemini or Anthropic and filter results by mood
+* Added: Historical Snapshots for Advanced Reports (Pro) — data captured every 6 hours, with a Live / Snapshot comparison selector
+* Added: Growth metrics and activity grid in Agent Performance, plus product interaction counts in Product Insight (Pro)
+* Added: Google reCAPTCHA (v2 and v3) for the Customer Portal ticket form
+* Added: Date range custom field type (Pro) — one field for start and end dates
+* Added: Category(Post) filter for Knowledge Base article suggestions (Pro)
+* Added: Customer Portal prompts customers to confirm a changed account email via a signed verification link, and merges any unlinked customer record already collecting tickets at that address
+* Added: `fluent_support/merging_customer_records` action so add-ons can move their own data when two customer records merge
+* Improved: Keyboard-accessible ticket rows and responsive report tables, charts and toolbars
+* Improved: Product dropdowns are alphabetized and searchable; fallback agent is now a searchable dropdown
+* Improved: Half-hourly background tasks now run through Action Scheduler and reconcile automatically
+* Improved: Per-agent report metrics use grouped queries instead of one query per agent, and mailbox restrictions are resolved once per request
+* Improved: Consistent input and select heights in the admin UI; scoped date-range picker styles
+* Improved: Report stat numbers now use thousand separators
+* Improved: Translation coverage for admin strings — theme modes, ticket sidebar, report tabs, date shortcuts, workflow list and more
+* Improved: (MCP) Silent close option for the close-ticket tool
+* Fixed: Product filter on the ticket list — cleared filters, filter routing and per-product ticket counts
+* Fixed: Business Boxes report showing waiting tickets from the wrong mailbox
+* Fixed: Two-factor and login expiry parsed as UTC, expiring early on non-UTC sites
+* Fixed: Literal backslashes were stripped from ticket and reply content, including piped emails (Pro)
+* Fixed: Duplicate Cc line on the first message of a ticket thread
+* Fixed: Agent-initiated outreach email showing the internal log message instead of the agent's reply for {{ticket.content}}
+* Fixed: Long ticket titles overflowing instead of wrapping on the ticket view; ticket title typography
+* Fixed: Inline attachments without a placeholder are now visible in the ticket thread (Pro)
+* Fixed: Ticket category ordering and stale category IDs in custom field options (Pro)
+* Fixed: Security through ongoing audits and hardening.
 
 = 2.3.2 (Date: August 19, 2026) =
 * Compatibility with WordPress 7.1

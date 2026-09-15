@@ -4,6 +4,7 @@ namespace FluentSupport\App\Http\Controllers;
 
 use FluentSupport\App\Models\Attachment;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Http\Request\Request;
@@ -43,6 +44,10 @@ class UploaderController extends Controller
 
         if ($permissionError = $this->checkPermissionToUploadFile($person)) {
             return $permissionError;
+        }
+
+        if ($accessError = $this->checkTicketAccess($ticketId)) {
+            return $accessError;
         }
 
         if ($quotaError = $this->checkAttachmentQuota($files, $person, $ticketId, $maxFileUpload)) {
@@ -86,6 +91,28 @@ class UploaderController extends Controller
             return $this->sendError([
                 'message' => __('Invalid file upload request.', 'fluent-support'),
             ]);
+        }
+
+        return null;
+    }
+
+    /**
+     * resolveTicketId() passes an agent's ticket_id through unchecked, so authorize it
+     * before anything is written. No ticket id is legitimate — the Add Ticket form
+     * uploads before the ticket exists.
+     */
+    private function checkTicketAccess($ticketId)
+    {
+        if (!$ticketId || !Helper::getCurrentAgent()) {
+            return null;
+        }
+
+        $ticket = Ticket::find($ticketId);
+
+        if (!$ticket || !PermissionManager::canAccessTicket($ticket)) {
+            return $this->sendError([
+                'message' => __('You do not have permission to upload a file to this ticket', 'fluent-support'),
+            ], 403);
         }
 
         return null;
@@ -236,6 +263,10 @@ class UploaderController extends Controller
     {
         $images = $request->files();
         $ticketId = $this->resolveTicketId($request);
+
+        if ($accessError = $this->checkTicketAccess($ticketId)) {
+            return $accessError;
+        }
 
         $validationError = $this->isValidImageType($images);
         if ($validationError) {

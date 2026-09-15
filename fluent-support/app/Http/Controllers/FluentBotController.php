@@ -283,6 +283,53 @@ class FluentBotController extends Controller
         ];
     }
 
+    /**
+     * Reconnect to the ticket's in-flight FluentBot turn and stream its buffered SSE
+     * to the browser. Used after a refresh or a conversation switch so a turn that
+     * is still running upstream renders live instead of appearing as an empty panel.
+     *
+     * Emits `idle` (via the upstream) when nothing is buffered, so the client can
+     * stop without special-casing.
+     */
+    public function resumeChatStream(Request $request, $id)
+    {
+        $ticketId = intval($id);
+        $this->authorizeTicketAccess($ticketId);
+
+        $meta = $this->getTicketMeta($ticketId, '_fluent_bot_chat_id');
+        $chatId = $meta ? (string) $meta->value : '';
+
+        // Only ever resume a chat this ticket owns, and only a well-formed id —
+        // the id is interpolated into the upstream URL.
+        if (!$chatId || !preg_match(self::CHAT_ID_PATTERN, $chatId)) {
+            return $this->sendError(['message' => __('No conversation to resume.', 'fluent-support')], 404);
+        }
+
+        $productMeta = $this->getTicketMeta($ticketId, '_fluent_bot_chat_product');
+        $productId = $productMeta ? (int) $productMeta->value : $request->getSafe('product_id', 'intval');
+
+        // Prevent WordPress and PHP from flushing/compressing buffers on shutdown
+        remove_action('shutdown', 'wp_ob_end_flush_all', 1);
+        @ini_set('zlib.output_compression', 'Off');
+        @ini_set('output_buffering', 'Off');
+        @ini_set('output_handler', '');
+
+        // Clear all output buffers for raw SSE streaming
+        $maxLevels = 10;
+        while (ob_get_level() && $maxLevels-- > 0) {
+            @ob_end_clean();
+        }
+
+        header('Content-Type: text/event-stream');
+        header('Cache-Control: no-cache');
+        header('Connection: keep-alive');
+        header('X-Accel-Buffering: no');
+
+        (new FluentBotService())->resumeChatStream($chatId, $productId);
+
+        exit;
+    }
+
     public function getChatMessages(Request $request, $id)
     {
         $ticketId = intval($id);

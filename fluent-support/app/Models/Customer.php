@@ -67,7 +67,8 @@ class Customer extends Person
     public static function maybeCreateCustomer($customerData)
     {
         $customer = self::getCustomerFromData($customerData);
-        $user = get_user_by('email', $customerData['email']);
+        $email = Arr::get($customerData, 'email');
+        $user = $email ? get_user_by('email', $email) : false;
         if ($user) {
             if ($user->first_name) {
                 $customerData['first_name'] = $user->first_name;
@@ -99,12 +100,45 @@ class Customer extends Person
              */
             do_action('fluent_support/customer_created', $customer);
 
-        } else {
-            if (!empty($customerData['user_id']) || !empty($customerData['remote_uid'])) {
-                $customerData = array_filter($customerData);
-                $customer->fill($customerData);
-                $customer->save();
-            }
+            return $customer;
+        }
+
+        // An existing row may never be claimed for a WordPress account it is not
+        // already linked to. Binding happens when the row is first created, when
+        // the account registers (ProfileInfoService::onWPUserRegister), or when
+        // an agent sets it explicitly from the customer profile. Allowing an
+        // email match to write user_id here is what made a portal takeover
+        // persistent.
+        $incomingUserId = (int) Arr::get($customerData, 'user_id');
+
+        if ($incomingUserId && $incomingUserId !== (int) $customer->user_id) {
+            unset($customerData['user_id']);
+        }
+
+        // Intake may not move the contact address of a record that belongs to a
+        // WordPress account. Every caller here builds its payload from an
+        // address it has not verified -- most of them from the signed-in
+        // account's own email, which WordPress lets that account change with no
+        // confirmation at all.
+        //
+        // Without this, ProfileInfoService::onWPProfileUpdate holding the
+        // address is worth nothing: it refuses the unverified change, and then
+        // the next POST to /customer-portal/tickets resolves the same record
+        // through here and writes the new address anyway. It also produced
+        // duplicate rows on an address belonging to somebody else, without the
+        // collision check the profile_update path applies.
+        //
+        // The address moves through the two paths that prove something instead:
+        // EmailClaimService, where the customer opens a link sent to the address
+        // being claimed, and an agent editing the record directly.
+        if ((int) $customer->user_id) {
+            unset($customerData['email']);
+        }
+
+        if (!empty($customerData['user_id']) || !empty($customerData['remote_uid'])) {
+            $customerData = array_filter($customerData);
+            $customer->fill($customerData);
+            $customer->save();
         }
 
         return $customer;
@@ -134,23 +168,36 @@ class Customer extends Person
     public static function getCustomerFromData($customerData)
     {
         $remoteUid = Arr::get($customerData, 'remote_uid');
-        $email = $customerData['email'];
+        $email     = Arr::get($customerData, 'email');
+        $userId    = (int) Arr::get($customerData, 'user_id');
 
-        $customer = false;
         if ($remoteUid) {
             $customer = self::where('remote_uid', $remoteUid)->first();
-        }
 
-        if (!$customer) {
-            if (!empty($customerData['user_id'])) {
-                $customer = self::where('user_id', $customerData['user_id'])->first();
-            }
-            if (!$customer) {
-                $customer = self::where('email', $email)->first();
+            if ($customer) {
+                return $customer;
             }
         }
 
-        return $customer;
+        // A WordPress user id is the only identity that can be trusted here. An
+        // account email is editable by its own holder with no verification: the
+        // REST users endpoint calls wp_update_user() directly and skips the
+        // confirmation flow that profile.php runs. An email must therefore never
+        // be able to reach a customer row that belongs to somebody else.
+        // Both lookups order by id so the row that wins is always the oldest
+        // match rather than whatever the storage engine returns first. The email
+        // column carries a plain index, not a unique one, so duplicates are
+        // possible and an inbound reply must keep threading onto the original
+        // record. Helper::getCurrentPerson() orders for the same reason.
+        if ($userId) {
+            return self::where('user_id', $userId)->orderBy('id', 'ASC')->first() ?: false;
+        }
+
+        if ($email) {
+            return self::where('email', $email)->orderBy('id', 'ASC')->first() ?: false;
+        }
+
+        return false;
     }
 
     /**
