@@ -89,19 +89,19 @@ class CreateTicketAction extends BaseAction
                 'business_inbox' => [
                     'type'        => 'rest_selector',
                     'option_key'  => 'fs_inboxes',
-                    'placeholder' => 'Business Inbox',
-                    'label'       => 'Default Business Inbox'
+                    'placeholder' => __('Select Business Inbox', 'fluent-support'),
+                    'label'       => __('Default Business Inbox', 'fluent-support')
                 ],
                 'default_agent'  => [
                     'type'        => 'rest_selector',
                     'option_key'  => 'fs_agents',
-                    'placeholder' => 'Select Agent (optional)',
-                    'label'       => 'Default Assigned Agent (optional)'
+                    'placeholder' => __('Select Agent (optional)', 'fluent-support'),
+                    'label'       => __('Default Assigned Agent (optional)', 'fluent-support')
                 ],
                 'priority' => [
                     'options' => $formattedPriorities,
-                    'label' => 'Priority (Admin)',
-                    'placeholder' => 'Select Priority',
+                    'label' => __('Priority (Admin)', 'fluent-support'),
+                    'placeholder' => __('Select Priority', 'fluent-support'),
                     'type' => 'select'
                 ]
             ]

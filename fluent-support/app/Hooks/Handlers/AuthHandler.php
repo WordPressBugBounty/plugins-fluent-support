@@ -4,6 +4,7 @@ namespace FluentSupport\App\Hooks\Handlers;
 
 use FluentSupport\App\App;
 use FluentSupport\App\Modules\PermissionManager;
+use FluentSupport\App\Services\FluentAuthBridge;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Includes\CountryNames;
 use FluentSupport\App\Vite;
@@ -22,10 +23,11 @@ class AuthHandler
         add_shortcode('fluent_support_auth', array($this, 'authForm'));
         add_shortcode('fluent_support_reset_password', array($this, 'restPasswordForm'));
         add_action('wp_ajax_fluent_support_renew_rest_nonce', [$this, 'maybeRenewNonce']);
+
+        FluentAuthBridge::register();
     }
 
     /**
-     * loginForm will generate html for login form
      * @param $attributes
      * @return string
      */
@@ -46,9 +48,8 @@ class AuthHandler
         $this->handleAlreadyLoggedIn($attributes);
 
         if ($this->authProvider() == 'fluent_auth') {
-            // Will be handled by FluentAuth plugin
             $attributes['redirect_to'] = $redirect;
-            return (new \FluentAuth\App\Hooks\Handlers\CustomAuthHandler())->loginForm($attributes);
+            return $this->renderFluentAuthForms($attributes);
         }
 
         $this->loadAssets();
@@ -104,7 +105,6 @@ class AuthHandler
     }
 
     /**
-     * registrationForm method will generate html for sign up form
      * @param $attributes
      * @return string
      */
@@ -117,11 +117,21 @@ class AuthHandler
         $attributes = $this->getShortcodes($attributes);
         $this->handleAlreadyLoggedIn($attributes);
 
-        if ($this->authProvider() == 'fluent_auth') {
-            return (new \FluentAuth\App\Hooks\Handlers\CustomAuthHandler())->registrationForm($attributes);
+        if (!Helper::isSignupEnabled()) {
+            if ($attributes['hide'] == 'true') {
+                return '';
+            }
+
+            return '<p>' . __('User registration is not enabled on this site.', 'fluent-support') . '</p>';
         }
 
-        $customFieldsKey = apply_filters('fluent_support/custom_registration_form_fields_key', Helper::getBusinessSettings('custom_registration_form_field'));
+        if ($this->authProvider() == 'fluent_auth') {
+            return FluentAuthBridge::render(function () use ($attributes) {
+                return (new \FluentAuth\App\Hooks\Handlers\CustomAuthHandler())->registrationForm($attributes);
+            }, $attributes['redirect_to']);
+        }
+
+        $customFieldsKey = Helper::getCustomRegistrationFieldKeys();
 
         if (!empty($customFieldsKey)) {
             add_filter('fluent_support/registration_form_fields', function($fields) use ($customFieldsKey) {
@@ -137,7 +147,6 @@ class AuthHandler
         return $this->buildRegistrationForm($registrationFields, $hide, $attributes);
     }
 
-    // This method `buildRegistrationForm` will generate html for sign up form
     private function buildRegistrationForm($registrationFields, $hide, $attributes)
     {
         $registrationForm = '<div class="fst_registration_wrapper ' . $hide . '"><form id="fstRegistrationForm" class="fs_registration_form" method="post" name="fs_registration_form">';
@@ -176,7 +185,9 @@ class AuthHandler
         $attributes = $this->getShortcodes($attributes);
 
         if ($this->authProvider() == 'fluent_auth') {
-            return (new \FluentAuth\App\Hooks\Handlers\CustomAuthHandler())->restPasswordForm($attributes);
+            return FluentAuthBridge::render(function () use ($attributes) {
+                return (new \FluentAuth\App\Hooks\Handlers\CustomAuthHandler())->restPasswordForm($attributes);
+            }, $attributes['redirect_to']);
         }
 
         $this->handleAlreadyLoggedIn($attributes);
@@ -189,7 +200,6 @@ class AuthHandler
         return $this->buildResetPassForm($resetPasswordFields, $hide, $attributes);
     }
 
-    // This method `buildResetPassForm` will generate html for password reset form
     private function buildResetPassForm($resetPasswordFields, $hide, $attributes)
     {
         $restePasswordForm = '<div class="fst_reset_pass_wrapper ' . $hide . '"><form id="fstResetPasswordForm" class="fs_reset_pass_form" method="post" name="fs_reset_pass_form">';
@@ -210,7 +220,8 @@ class AuthHandler
     }
 
     /**
-     * authForm will render the login form html
+     * Login form with signup and reset links, or FluentAuth's form when it is the provider.
+     *
      * @param $attributes
      * @return string
      */
@@ -224,14 +235,42 @@ class AuthHandler
         $attributes = $this->getShortcodes($attributes, true);
 
         if ($this->authProvider() == 'fluent_auth') {
-            return (new \FluentAuth\App\Hooks\Handlers\CustomAuthHandler())->authForm($attributes);
+            return $this->renderFluentAuthForms($attributes);
         }
 
         return $this->loginForm($attributes);
     }
 
     /**
-     * renderField method will generate html for a field
+     * FluentAuth's login form, plus its signup and reset forms (hidden) when the shortcode
+     * shows them. Its "Create an Account" and "Reset Password" links open a form that must
+     * already be on the page, and its own authForm() always adds reset, so we pick the
+     * forms here. FluentAuth renders and processes each one.
+     *
+     * @param array $attributes
+     * @return string
+     */
+    private function renderFluentAuthForms($attributes)
+    {
+        return FluentAuthBridge::render(function () use ($attributes) {
+            $handler = new \FluentAuth\App\Hooks\Handlers\CustomAuthHandler();
+            $hidden = array_merge($attributes, ['hide' => 'true']);
+
+            $html = '<div class="fls_auth_wrapper">' . $handler->loginForm($attributes);
+
+            if ($attributes['show-signup'] == 'true') {
+                $html .= $handler->registrationForm($hidden);
+            }
+
+            if ($attributes['show-reset-password'] == 'true') {
+                $html .= $handler->restPasswordForm($hidden);
+            }
+
+            return $html . '</div>';
+        }, $attributes['redirect_to']);
+    }
+
+    /**
      * @param $fieldName
      * @param $field
      * @return string
@@ -249,7 +288,7 @@ class AuthHandler
         }
 
         $textTypes = ['text', 'email', 'password', 'number', 'date'];
-        $selectTypes = ['select']; // Add 'select' type for dropdowns
+        $selectTypes = ['select'];
 
         if (in_array($fieldType, $textTypes)) {
             $html .= $this->renderTextInput($fieldName, $field);
@@ -284,12 +323,9 @@ class AuthHandler
     }
 
     /**
-     * Render a select input field based on the provided field configuration.
-     *
-     * @param string $fieldName The name of the select input field.
-     * @param array $field The field configuration containing options and attributes.
-     *
-     * @return string The rendered select input field HTML.
+     * @param string $fieldName
+     * @param array $field Field config with options and attributes.
+     * @return string
      */
     private function renderSelectInput($fieldName, $field)
     {
@@ -325,7 +361,6 @@ class AuthHandler
     }
 
     /**
-     * getSignupFields method will return the list of fields that will be used for sign up form
      * @return mixed
      */
     public static function getSignupFields()
@@ -485,7 +520,7 @@ class AuthHandler
     protected function getShortcodes($attributes, $isAuthForm = false)
     {
         /*
-         * Filter shortcode behavior for agent
+         * Filter the default attributes of the auth shortcodes.
          *
          * @since v1.0.0
          *
@@ -500,6 +535,11 @@ class AuthHandler
         ]);
 
         $attributes = shortcode_atts($shortCodeDefaults, $attributes);
+
+        // No signup form or link while the site does not allow registration.
+        if (!Helper::isSignupEnabled()) {
+            $attributes['show-signup'] = 'false';
+        }
 
         if (isset($attributes['redirect-to'])) {
             $attributes['redirect-to'] = esc_url_raw($attributes['redirect-to']);
@@ -545,7 +585,6 @@ class AuthHandler
 
         wp_enqueue_script('fluent_support_login_helper', Vite::getEnqueuePath('portal/js/login_helper.js'), [], FLUENT_SUPPORT_VERSION);
 
-        //Get Recaptcha settings and enqueue recaptcha script
         $reCaptchaSettingsData = Meta::where('object_type', '_fs_recaptcha_settings')->first();
         $reCaptchaData = ($reCaptchaSettingsData) ? Helper::safeUnserialize($reCaptchaSettingsData->value, []) : '';
 
@@ -581,7 +620,7 @@ class AuthHandler
     {
         if (!PermissionManager::currentUserPermissions()) {
             wp_send_json([
-                'error' => 'You do not have permission to do this'
+                'error' => __('You do not have permission to do this.', 'fluent-support')
             ], 403);
         }
 

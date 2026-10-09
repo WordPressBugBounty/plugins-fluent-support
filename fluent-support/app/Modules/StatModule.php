@@ -9,19 +9,16 @@ use FluentSupport\App\Models\Product;
 use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 
 /**
- * StatModule class is responsible for getting data related to report
- * @package FluentSupport\App\Modules
- *
- * @version 1.0.0
+ * Dashboard ticket stats, scoped to the current agent's mailbox restrictions.
  */
 class StatModule
 {
     /**
-     * getAgentStat method will return ticket statistics by an agent id
-     * This method will get agent id, start date and end date as parameter and fetch the ticket information and return
+     * Date range defaults to today.
+     *
      * @param $agentId
-     * @param false $startDate
-     * @param false $endDate
+     * @param string|false $startDate
+     * @param string|false $endDate
      * @return array[]
      */
     public static function getAgentStat($agentId, $startDate = false, $endDate = false)
@@ -37,31 +34,27 @@ class StatModule
 
         $access = new AgentTicketAccess();
 
-        //Get list of new ticket by agent
         $newTickets = $access->applyMailboxRestrictionScope(
             Ticket::where('agent_id', $agentId)->where('status', 'new')
         )->count();
 
-        //Get list of active ticket by agent
         $activeTickets = $access->applyMailboxRestrictionScope(
             Ticket::where('agent_id', $agentId)->where('status', 'active')
         )->count();
 
-        //Get list of closed ticket by agent within a date range(default today)
         $closedTickets = $access->applyMailboxRestrictionScope(
             Ticket::where('agent_id', $agentId)
                 ->where('status', 'closed')
                 ->whereBetween('resolved_at', [$startDate, $endDate])
         )->count();
 
-        //Get list of response by agent id within a date range(default today)
         $responses = $access->applyMailboxRestrictionScopeViaTicket(
             Conversation::where('conversation_type', 'response')
                 ->where('person_id', $agentId)
                 ->whereBetween('created_at', [$startDate, $endDate])
         )->count();
 
-        //Count the response in tickets within a date range(default today) for agent
+        // Distinct tickets the agent replied to
         $interactions = $access->applyMailboxRestrictionScopeViaTicket(
             Conversation::where('person_id', $agentId)
                 ->where('conversation_type', 'response')
@@ -83,7 +76,7 @@ class StatModule
                 'count' => $closedTickets
             ],
             'responses'      => [
-                'title' => __('Responses', 'fluent-support'),
+                'title' => __('Total Responses', 'fluent-support'),
                 'count' => $responses
             ],
             'interactions'   => [
@@ -94,8 +87,6 @@ class StatModule
     }
 
     /**
-     * getOverAllStats method will return the overall statistics for all tickets
-     * This method will count the ticket number by ticket status and return the array
      * @return array[]
      */
     public static function getOverAllStats()
@@ -137,16 +128,12 @@ class StatModule
     }
 
     /**
-     * getTodayStats method will return a stats of today's tickets
-     * This method will count the ticket number by ticket status and return the array
-     * @param bool|int $agentId By default value set to false however when it gets an agent id it will fetch
-     * the result by this id
-     * @return array result in array format
+     * @param bool|int $agentId Limit to this agent when given.
+     * @return array
      */
     public static function getTodayStats($agentId = false, ?AgentTicketAccess $access = null)
     {
-        $start = gmdate('Y-m-d 00:00.01');
-        $end = gmdate('Y-m-d 23:59.59');
+        list($start, $end) = static::todayRange();
 
         $access = $access ?: new AgentTicketAccess();
 
@@ -189,25 +176,16 @@ class StatModule
     }
 
     /**
-     * getAgentOverallStats method will produce overall statistics by agent
      * @param $agentId
      * @return array[]
      */
     public static function getAgentOverallStats($agentId)
     {
-        //Get count of response by the agent
         $replies_count = (new AgentTicketAccess())->applyMailboxRestrictionScopeViaTicket(
             Conversation::where('person_id', $agentId)
         )->count();
 
-        //Get the number of interactions/responses by agent with tickets
-        $interactions_count = (new AgentTicketAccess())->applyMailboxRestrictionScopeViaTicket(
-            Conversation::where('person_id', $agentId)
-                ->where('conversation_type', 'response')
-                ->groupBy('ticket_id')
-        )->get()->count();
-
-        //Get the number of tickets that are closed by this agent
+        // Closed tickets assigned to the agent, whoever closed them
         $total_closed = (new AgentTicketAccess())->applyMailboxRestrictionScope(
             Ticket::where('agent_id', $agentId)->where('status', 'closed')
         )->count();
@@ -217,10 +195,6 @@ class StatModule
                 'title' => __('Total Replies', 'fluent-support'),
                 'count' => $replies_count
             ],
-            // 'interactions_count' => [
-            //     'title' => __('Total Interactions', 'fluent-support'),
-            //     'count' => $interactions_count
-            // ],
             'total_closed'       => [
                 'title' => __('Total Closed', 'fluent-support'),
                 'count' => $total_closed
@@ -229,19 +203,25 @@ class StatModule
     }
 
     /**
-     * This `getActiveTicketsByProductStats` method will count today's tickets by product that are waiting for reply
+     * Open tickets awaiting an agent reply, per product.
      * @return array $result
      */
     public static function getActiveTicketsByProductStats()
     {
         $products = Product::all();
         $result = [];
-        $access = new AgentTicketAccess();
+
+        $counts = static::awaitingTicketsQuery(new AgentTicketAccess())
+            ->whereIn('product_id', $products->pluck('id')->all())
+            ->groupBy('product_id')
+            ->selectRaw('product_id, COUNT(*) AS total')
+            ->pluck('total', 'product_id')
+            ->all();
 
         foreach ($products as $product) {
             $result[$product->id] = [
                 'title' => $product->title,
-                'count' => static::countAwaitingTickets('product_id', $product->id, $access)
+                'count' => (int) ($counts[$product->id] ?? 0)
             ];
         }
 
@@ -250,64 +230,130 @@ class StatModule
 
 
     /**
-     * This will count the number of tickets that are waiting for response also it can receive parameters
-     * @param string $whereClause // This is the where clause that will be used in the query
-     * @param string $whereClauseValue // This is the value of the where clause
+     * Open tickets awaiting an agent reply, optionally filtered by one column.
+     *
+     * @param string $whereClause Column name.
+     * @param string $whereClauseValue
      * @return int $awatingTicketCount
      */
     public static function countAwaitingTickets($whereClause = null, $whereClauseValue = null, ?AgentTicketAccess $access = null)
     {
-        // Must be a builder: ->where() on a bare model returns a new one, losing the scope.
-        $ticket = Ticket::query();
+        $ticket = static::awaitingTicketsQuery($access ?: new AgentTicketAccess());
 
         if ($whereClause && $whereClauseValue) {
-            $ticket = $ticket->where(sanitize_text_field($whereClause), sanitize_text_field($whereClauseValue));
+            $ticket->where(sanitize_text_field($whereClause), sanitize_text_field($whereClauseValue));
         }
 
-        $ticket = ($access ?: new AgentTicketAccess())->applyMailboxRestrictionScope($ticket);
+        return $ticket->count();
+    }
 
-        $awatingTicketCount = $ticket->where('status', '!=', 'closed')
+    /**
+     * Open tickets awaiting an agent reply, within the viewer's mailboxes.
+     *
+     * @param AgentTicketAccess $access
+     * @return \FluentSupport\Framework\Database\Orm\Builder
+     */
+    protected static function awaitingTicketsQuery(AgentTicketAccess $access)
+    {
+        // Must be a builder: ->where() on a bare model returns a new one, losing the scope.
+        return $access->applyMailboxRestrictionScope(Ticket::query())
+            ->where('status', '!=', 'closed')
             ->where(function ($query) {
                 $query->whereColumn('last_agent_response', '<', 'last_customer_response')
                     ->orWhereNull('last_agent_response')
                     ->orWhere('status', 'new');
-            })->count();
-
-        return $awatingTicketCount;
+            });
     }
 
     /**
-     * This method will return a summary of today's stats of all agent
+     * Today in site time, like the stored dates.
+     *
+     * @return string[] [start, end] as "Y-m-d H:i:s".
+     */
+    protected static function todayRange()
+    {
+        $today = current_time('Y-m-d');
+
+        return [$today . ' 00:00:00', $today . ' 23:59:59'];
+    }
+
+    /**
+     * Today's stats for every agent with replies today or tickets waiting.
      * @return array
      */
     public static function getAgentTodayStats()
     {
-        $stats = [];
-        // One instance for the whole loop: resolving restrictions costs an agent and
-        // meta read, and a fresh instance per agent would repeat it 44 times.
+        // Share one instance so restrictions are resolved once.
         $access = new AgentTicketAccess();
+        list($start, $end) = static::todayRange();
 
-        Agent::get()->each(function ($agent) use (&$stats, $access) {
-            $agentStat = static::getTodayStats($agent->id, $access);
-            $waiting = static::countAwaitingTickets('agent_id', $agent->id, $access);
-            if(!empty($agentStat['responses']['count']) || $waiting) {
-                $stats[] = [
-                    'agent_id'    => $agent->id,
-                    'agent_name' => $agent->full_name,
-                    'agent_email' => $agent->email,
-                    'avatar'      => $agent->photo,
-                    'stats'      => array_merge(
-                        [
-                            'waiting_today' => [
-                                'title' => __('Waiting Today', 'fluent-support'),
-                                'count' => $waiting
-                            ]
-                        ],
-                        $agentStat
-                    )
-                ];
+        $agents = Agent::get();
+        $agentIds = $agents->pluck('id')->all();
+
+        if (!$agentIds) {
+            return [];
+        }
+
+        // One grouped query per figure for all agents.
+        $countBy = function ($query, $column) {
+            return $query->groupBy($column)
+                ->selectRaw($column . ' AS grouped_id, COUNT(*) AS total')
+                ->pluck('total', 'grouped_id')
+                ->all();
+        };
+
+        $waiting = $countBy(static::awaitingTicketsQuery($access)->whereIn('agent_id', $agentIds), 'agent_id');
+
+        $newTickets = $countBy($access->applyMailboxRestrictionScope(
+            Ticket::whereBetween('created_at', [$start, $end])->whereIn('agent_id', $agentIds)
+        ), 'agent_id');
+
+        $closedTickets = $countBy($access->applyMailboxRestrictionScope(
+            Ticket::where('status', 'closed')->whereBetween('resolved_at', [$start, $end])->whereIn('agent_id', $agentIds)
+        ), 'agent_id');
+
+        // person_id among the agent ids is the "written by an agent" check.
+        $responses = $countBy($access->applyMailboxRestrictionScopeViaTicket(
+            Conversation::where('conversation_type', 'response')
+                ->whereIn('person_id', $agentIds)
+                ->whereBetween('created_at', [$start, $end])
+        ), 'person_id');
+
+        $stats = [];
+
+        foreach ($agents as $agent) {
+            $waitingCount = (int) ($waiting[$agent->id] ?? 0);
+            $responseCount = (int) ($responses[$agent->id] ?? 0);
+
+            if (!$responseCount && !$waitingCount) {
+                continue;
             }
-        });
+
+            $stats[] = [
+                'agent_id'    => $agent->id,
+                'agent_name'  => $agent->full_name,
+                'agent_email' => $agent->email,
+                'avatar'      => $agent->photo,
+                'stats'       => [
+                    'waiting_today'  => [
+                        'title' => __('Waiting Today', 'fluent-support'),
+                        'count' => $waitingCount
+                    ],
+                    'new_tickets'    => [
+                        'title' => __('New Tickets', 'fluent-support'),
+                        'count' => (int) ($newTickets[$agent->id] ?? 0)
+                    ],
+                    'closed_tickets' => [
+                        'title' => __('Closed Tickets', 'fluent-support'),
+                        'count' => (int) ($closedTickets[$agent->id] ?? 0)
+                    ],
+                    'responses'      => [
+                        'title' => __('Responses', 'fluent-support'),
+                        'count' => $responseCount
+                    ]
+                ]
+            ];
+        }
 
         return $stats;
     }

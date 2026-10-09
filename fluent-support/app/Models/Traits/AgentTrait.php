@@ -4,6 +4,7 @@ namespace FluentSupport\App\Models\Traits;
 
 use FluentSupport\App\Models\Attachment;
 use FluentSupport\App\Models\Conversation;
+use FluentSupport\App\Models\Meta;
 use FluentSupport\App\Models\Product;
 use FluentSupport\App\Models\AgentGroup;
 use FluentSupport\App\Models\TagPivot;
@@ -12,6 +13,7 @@ use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Models\Person;
 use FluentSupport\App\Modules\Reporting\Reporting;
 use FluentSupport\App\Modules\StatModule;
+use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\TicketHelper;
 use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\Framework\Support\Arr;
@@ -23,7 +25,61 @@ trait AgentTrait
     {
         $agents = static::latest()
             ->searchBy($search)
+            ->with(['groups' => function ($query) {
+                $query->select(['fs_taggables.id', 'title']);
+            }])
             ->paginate();
+
+        $agentIds = $agents->pluck('id')->map('intval')->all();
+
+        if (!$agentIds) {
+            return $agents;
+        }
+
+        // One query per kind of data for the whole page, not per agent.
+        $repliesCount = Conversation::whereIn('person_id', $agentIds)
+            ->groupBy('person_id')
+            ->selectRaw('person_id, COUNT(*) AS total')
+            ->pluck('total', 'person_id')
+            ->all();
+
+        $interactionsCount = Conversation::whereIn('person_id', $agentIds)
+            ->groupBy('person_id')
+            ->selectRaw('person_id, COUNT(DISTINCT ticket_id) AS total')
+            ->pluck('total', 'person_id')
+            ->all();
+
+        $metaDefaults = [
+            'telegram_chat_id'        => '',
+            'slack_user_id'           => '',
+            'whatsapp_number'         => '',
+            'agent_restrictions'      => [
+                'restrictedBusinessBoxes' => [],
+                'businessBoxRestrictions' => false
+            ],
+            'agent_signature'         => '',
+            'agent_signature_enabled' => 'no',
+        ];
+
+        $metaRows = Meta::where('object_type', 'person_meta')
+            ->whereIn('object_id', $agentIds)
+            ->whereIn('key', array_keys($metaDefaults))
+            ->orderBy('id', 'ASC')
+            ->get(['object_id', 'key', 'value']);
+
+        // First row per agent and key wins, as getMeta()'s first() did.
+        $metaValues = [];
+        foreach ($metaRows as $row) {
+            if (!isset($metaValues[$row->object_id][$row->key])) {
+                $metaValues[$row->object_id][$row->key] = Helper::safeUnserialize($row->value);
+            }
+        }
+
+        // Prime WordPress's user and user meta caches for the permission lookups.
+        $userIds = array_filter(array_map('intval', $agents->pluck('user_id')->all()));
+        if ($userIds) {
+            cache_users($userIds);
+        }
 
         foreach ($agents as $agent) {
             $agent->permissions = PermissionManager::getUserPermissions($agent->user_id);
@@ -32,21 +88,21 @@ trait AgentTrait
                 $agent->user_profile = admin_url('user-edit.php?user_id=' . $agent->user_id);
             }
 
-            $agent->replies_count = Conversation::where('person_id', $agent->id)->count();
-            $agent->interactions_count = Conversation::where('person_id', $agent->id)->groupBy('ticket_id')->get()->count();
+            $agent->replies_count = (int) Arr::get($repliesCount, $agent->id, 0);
+            $agent->interactions_count = (int) Arr::get($interactionsCount, $agent->id, 0);
 
-            $agent->telegram_chat_id = $agent->getMeta('telegram_chat_id');
-            $agent->slack_user_id = $agent->getMeta('slack_user_id');
-            $agent->whatsapp_number = $agent->getMeta('whatsapp_number');
-            $agent->restrictions = $agent->getMeta('agent_restrictions', [
-                'restrictedBusinessBoxes' => [],
-                'businessBoxRestrictions' => false
-            ]);
+            // Same rule as getMeta(): a missing or empty value falls back to the default.
+            $meta = function ($key) use ($metaValues, $metaDefaults, $agent) {
+                $value = $metaValues[$agent->id][$key] ?? null;
+                return $value ? $value : $metaDefaults[$key];
+            };
 
-            $agent->agent_signature = $agent->getMeta('agent_signature', '');
-            $agent->agent_signature_enabled = $agent->getMeta('agent_signature_enabled', 'no');
-
-            $agent->groups = $agent->groups()->select(['fs_taggables.id', 'title'])->get();
+            $agent->telegram_chat_id = $meta('telegram_chat_id');
+            $agent->slack_user_id = $meta('slack_user_id');
+            $agent->whatsapp_number = $meta('whatsapp_number');
+            $agent->restrictions = $meta('agent_restrictions');
+            $agent->agent_signature = $meta('agent_signature');
+            $agent->agent_signature_enabled = $meta('agent_signature_enabled');
         }
 
         return $agents;
@@ -60,7 +116,6 @@ trait AgentTrait
 
         $data = $this->setAgentInfo($data, $user);
 
-        // check if another agent has same email address
         $person = Person::where('email', $data['email'])->first();
 
         if ($person) {
@@ -86,9 +141,8 @@ trait AgentTrait
     }
 
     /**
-     * Method to update agent info
      * @param array $data
-     * @param $agent
+     * @param object $agent
      * @return object
      * @throws Exception
      */
@@ -114,7 +168,8 @@ trait AgentTrait
 
 
     /**
-     * This method will delete an agent by agent id
+     * Delete an agent and move their records to the fallback agent.
+     *
      * @param int $fallBackAgentId
      * @param int $agentId
      * @return void
@@ -128,13 +183,13 @@ trait AgentTrait
 
         $agent = static::findOrFail($agentId);
 
-        PermissionManager::detachPermissions($agent->user_id);
-
         try {
             $newAgent = static::findOrFail($fallBackAgentId);
         } catch (\Exception $e) {
             throw new \Exception('Fallback agent could not be found');
         }
+
+        PermissionManager::detachPermissions($agent->user_id);
 
         $this->assignDataToFallbackAgent($agent->id, $newAgent);
 
@@ -148,7 +203,6 @@ trait AgentTrait
     }
 
     /**
-     * This method will assign data to fallback agent
      * @param int $agentId
      * @param object $newAgent
      * @return void
@@ -190,37 +244,26 @@ trait AgentTrait
 
     private function agentDashboardWidgets($data, $with, $agentId)
     {
-        //If the request come with suggested_tickets
         if (in_array('suggested_tickets', $with)) {
-            //Get suggested tickets from ticketHelper
             $data['suggested_tickets'] = TicketHelper::getSuggestedTickets($agentId);
         }
 
-        //If the request come with mentioned_tickets
         if (defined('FLUENTSUPPORTPRO') && in_array('ticket_to_watch', $with)) {
-            //Get the overall statistics by the agent
             $data['ticket_to_watch'] = TicketHelper::getTicketsToWatch();
         }
 
-        //If the request come with overall_stats
         if (in_array('overall_stats', $with)) {
-            //Get overall status
             $data['overall_stats'] = (new Reporting())->getActiveStats();
         }
 
-        //If the request come with individual_stat
         if (in_array('individual_stat', $with)) {
-            //get overall statistics by agent id
             $data['individual_stat'] = (new Reporting())->getActiveStatByAgent($agentId);
         }
-        //If the request come with my_overall_stats
         if (in_array('my_overall_stats', $with)) {
-            //Get the overall statistics by the agent
             $data['my_overall_stats'] = StatModule::getAgentOverallStats($agentId);
         }
 
         if (in_array('tickets_by_products', $with)) {
-            //Get tickets by product which are waiting for agent reply
             $data['tickets_by_product'] = StatModule::getActiveTicketsByProductStats();
         }
 
@@ -228,7 +271,6 @@ trait AgentTrait
     }
 
     /**
-     * Method to set agent info
      * @param array $data
      * @param $user
      * @return array
@@ -249,7 +291,8 @@ trait AgentTrait
     }
 
     /**
-     * Method to set agent meta data
+     * Save permissions and agent settings meta.
+     *
      * @param $user
      * @param array $data
      * @param object $agent

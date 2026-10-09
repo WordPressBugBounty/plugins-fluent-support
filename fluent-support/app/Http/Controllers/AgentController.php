@@ -11,12 +11,7 @@ use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Http\Requests\AgentCreateRequest;
 
 /**
- *  AgentController class for REST API
- * This class is responsible for getting data for all request related to agent
- *
- * @package FluentSupport\App\Http\Controllers
- *
- * @version 1.0.0
+ * Support staff (agent) endpoints.
  */
 class AgentController extends Controller
 {
@@ -30,7 +25,6 @@ class AgentController extends Controller
     }
 
     /**
-     * addAgent method will add new agent in person table
      * @param AgentCreateRequest $request
      * @return \WP_REST_Response | array
      * @throws \FluentSupport\Framework\Validator\ValidationException
@@ -52,10 +46,9 @@ class AgentController extends Controller
     }
 
     /**
-     * updateAgent method will update the information of an exiting agent
      * @param AgentCreateRequest $request
      * @param Agent $agent
-     * @param $agent_id
+     * @param int $agent_id
      * @return \WP_REST_Response | array
      * @throws \FluentSupport\Framework\Validator\ValidationException
      */
@@ -81,10 +74,11 @@ class AgentController extends Controller
     }
 
     /**
-     * deleteAgent will delete an exiting agent and add an alternative agent as replacement
+     * The agent's tickets and data move to fallback_agent_id.
+     *
      * @param Request $request
      * @param Agent $agent
-     * @param $agent_id
+     * @param int $agent_id
      * @return \WP_REST_Response | array
      * @throws \FluentSupport\Framework\Validator\ValidationException
      */
@@ -109,11 +103,9 @@ class AgentController extends Controller
      */
     public function myStats(Request $request)
     {
-        // Get logged in agent information.
         $agent = Helper::getAgentByUserId();
 
         try {
-            // Get ticket statistics.
             $stats = StatModule::getAgentStat($agent->id);
             $with = $request->get('with', []);
             $with = is_array($with) ? map_deep($with, 'sanitize_text_field') : [];
@@ -150,8 +142,6 @@ class AgentController extends Controller
     }
 
     /**
-     * addOrUpdateProfileImage method will upload profile picture for a given agent id
-     * For a successful upload it's required to send file object, agent id and the user type(agent)
      * @param Request $request
      * @param AvatarUploder $avatarUploder
      * @return \WP_REST_Response | array
@@ -168,12 +158,9 @@ class AgentController extends Controller
     }
 
     /**
-     * resetAvatar method will restore a Support Staff avatar
-     * For a successful upload it's required to send file object, Support Staff id and the user type(Support Staff)
+     * No Agent type-hint: route-model binding runs before the policy, which would
+     * let unauthenticated callers probe agent IDs. Resolve after auth.
      *
-     * No Agent type-hint here: route-model binding resolves inside the
-     * permission callback, before any policy runs, which lets unauthenticated
-     * callers probe agent ID existence (FS-PERM-001). Resolve after auth.
      * @param int|string $agent
      * @return array
      */
@@ -208,8 +195,6 @@ class AgentController extends Controller
     }
 
     /**
-     * Sanitize payload data for create/update operations.
-     *
      * @param AgentCreateRequest $request
      * @param bool $includeEmail
      * @return array
@@ -228,8 +213,7 @@ class AgentController extends Controller
         ];
 
         if ($request->has('agent_signature')) {
-            // Already unslashed at the request boundary; sanitize only, so literal
-            // backslashes in the signature survive.
+            // Already unslashed by the request. Don't unslash again or literal backslashes are lost.
             $data['agent_signature'] = wp_kses_post($request->get('agent_signature', ''));
         }
 
@@ -245,8 +229,6 @@ class AgentController extends Controller
     }
 
     /**
-     * Sanitize restrictions data for agent
-     *
      * @param mixed $restrictions
      * @return array
      */

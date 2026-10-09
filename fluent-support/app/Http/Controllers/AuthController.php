@@ -15,7 +15,9 @@ use FluentSupport\App\Hooks\Handlers\EmailVerificationHandler;
 class AuthController extends Controller
 {
     /**
-     * signUp method will create new user submitted data from sign up form
+     * Two steps: the first submit emails a verification code, the second
+     * verifies it and creates the user.
+     *
      * @param Request $request
      * @return \WP_REST_Response
      * @throws \FluentSupport\Framework\Validator\ValidationException
@@ -27,6 +29,12 @@ class AuthController extends Controller
             return $this->sendError([
                 'message' => __('You are not allowed to signup using this form', 'fluent-support')
             ]);
+        }
+
+        if (!Helper::isSignupEnabled()) {
+            return $this->sendError([
+                'message' => __('User registration is not enabled on this site.', 'fluent-support')
+            ], 403);
         }
 
         if (!wp_verify_nonce($request->getSafe('_fsupport_signup_nonce', 'sanitize_text_field'), 'fluent_support_signup_nonce')) {
@@ -57,10 +65,8 @@ class AuthController extends Controller
          */
         do_action('fluent_support/before_signup_validation', $formData);
 
-        // the verification code is only submitted on the second step, after the customer has
-        // already passed the captcha and received the email; that step validates the hash
-        // against an issued record below, so the captcha can be skipped there. The first
-        // submit (which sends the verification email) always has to pass the captcha.
+        // The captcha was already passed on the first step, and the second step is
+        // gated by the issued verification record below.
         $isVerificationStep = !empty($formData['_email_verification_token']);
 
         $checkRecaptchaAvailability = ReCaptchaHandler::isRecaptchaApplicable('signup_form');
@@ -103,27 +109,21 @@ class AuthController extends Controller
                 ], 422);
             }
 
-            // the code must still be unused and must not have been consumed by a prior request
             if (($logHash['status'] ?? '') !== 'issued') {
                 wp_send_json([
                     'message' => __('Your verification code has already been used. Please try again', 'fluent-support')
                 ], 422);
             }
 
-            // records created before the email-binding fix (or any other legacy/malformed record)
-            // have no bound email; treat them as invalid rather than proceeding with a null email
+            // Old or malformed records have no bound email.
             if (empty($logHash['email'])) {
                 wp_send_json([
                     'message' => __('Your verification code has expired. Please request a new one', 'fluent-support')
                 ], 422);
             }
 
-            // check if it got expired or not
-            // valid_till is written via gmdate() on a current_time('timestamp') basis (always
-            // UTC-equivalent, since WP resets the runtime timezone to UTC on every request), so
-            // it must be parsed back as UTC here - otherwise strtotime() would silently reinterpret
-            // it under whatever timezone a plugin/theme may have switched to via
-            // date_default_timezone_set() without restoring it, causing false expiry (or non-expiry)
+            // valid_till is written with gmdate(). Parse it as UTC explicitly, since a plugin
+            // may have changed the PHP default timezone.
             $validTill = $logHash['valid_till'] ?? '';
             if (($logHash['used_count'] ?? 0) > 5 || ($validTill && strtotime($validTill . ' UTC') < current_time('timestamp'))) {
                 wp_send_json([
@@ -143,8 +143,8 @@ class AuthController extends Controller
                 ], 422);
             }
 
-            // atomically consume the code: only succeeds if the record is still in the exact
-            // state we just read, closing the race where two requests both pass the checks above
+            // Consume atomically: the update only matches if the record is unchanged since
+            // we read it, so two concurrent requests can't both succeed.
             $consumed = Meta::where('key', $logHash['login_hash'])
                 ->where('object_type', 'fs_login_hashes')
                 ->where('value', $logHashMeta->value)
@@ -161,9 +161,7 @@ class AuthController extends Controller
                 ], 422);
             }
 
-            // the email is now server-verified for this code; ignore whatever the client
-            // submitted and use the address the code was actually issued to, so the signup
-            // can never be completed against a different (e.g. victim's) email address
+            // Use the address the code was issued to, not the submitted one.
             $formData['email'] = $logHash['email'];
         }
 
@@ -177,11 +175,11 @@ class AuthController extends Controller
 
         $userId = $this->createUser($formData);
 
-        if (is_wp_error($userId)) {
+        if (!$userId) {
             return $this->response(
                 apply_filters(
                     'fluent_support/signup_create_user_error',
-                    ['error' => $userId->get_error_message()]
+                    ['error' => __('Could not create your account. The username or email address may already be registered.', 'fluent-support')]
                 ), 423);
         }
 
@@ -189,7 +187,6 @@ class AuthController extends Controller
          * Action After creating WP user from ticket sign up form
          *
          * @since v1.0.0
-         * @param array $formData
          */
         do_action('fluent_support/after_creating_user');
 
@@ -209,11 +206,16 @@ class AuthController extends Controller
             'redirect' => Arr::get($formData, '__redirect_to', Helper::getPortalBaseUrl())
         ]);
 
+        // The browser navigates to this by script; keep it on this site.
+        if (!empty($response['redirect'])) {
+            $portalUrl = Helper::getPortalBaseUrl();
+            $response['redirect'] = wp_validate_redirect(esc_url_raw($response['redirect']), $portalUrl) ?: $portalUrl;
+        }
+
         return $this->response($response);
     }
 
     /**
-     * handleLogin method will perform login functionality and redirect
      * @param Request $request
      * @return \WP_REST_Response
      */
@@ -254,7 +256,7 @@ class AuthController extends Controller
             $redirectUrl = wp_validate_redirect($redirect, $redirectUrl);
         }
 
-        if (get_current_user_id()) { // user already registered
+        if (get_current_user_id()) { // already logged in
             return $this->sendSuccess([
                 'redirect' => $redirectUrl
             ]);
@@ -269,7 +271,7 @@ class AuthController extends Controller
             $user = get_user_by('login', $email);
         }
 
-        // Rate limiting: per-IP bucket (5 attempts) + per-account bucket (20 attempts)
+        // 5 attempts per account+IP, 20 per account.
         $ip = Helper::getIp();
         $ipKey = $user
             ? 'fs_login_ip_' . wp_hash($user->ID . '|' . $ip)
@@ -324,7 +326,6 @@ class AuthController extends Controller
                 ], 403);
             }
 
-            // Clear rate limits for the authenticated user
             $authIpKey = 'fs_login_ip_' . wp_hash($user->ID . '|' . $ip);
             $authAccountKey = 'fs_login_act_' . wp_hash($user->ID);
             delete_transient($authIpKey);
@@ -387,7 +388,7 @@ class AuthController extends Controller
 
         $user_signon = wp_signon($info, $secure_cookie);
 
-        // Note: No sanitization needed here as we're only checking emptiness, not using the cookie value
+        // Only checked for emptiness, so no sanitizing needed.
         if (!is_wp_error($user_signon) && empty($_COOKIE[LOGGED_IN_COOKIE])) {
             if (headers_sent()) {
                 return $this->response([
@@ -428,7 +429,6 @@ class AuthController extends Controller
     }
 
     /**
-     * getRules method will prepare the rules for the input field
      * @param array $fields
      * @return mixed
      */
@@ -480,14 +480,12 @@ class AuthController extends Controller
 
         if (!$usernameOrEmail) {
             return $this->sendError([
-                'message' => 'Username or email is required'
+                'message' => __('Username or email is required.', 'fluent-support')
             ]);
         }
 
-        // IP bucket is a generous volumetric backstop (shared office/NAT IPs can have many
-        // unrelated users). It runs before the account lookup so that probes for accounts
-        // that don't exist are throttled too. Keyed on the IP only, so a 429 here reveals
-        // nothing about whether any given account exists.
+        // Generous because of shared NAT IPs. Runs before the account lookup so probes for
+        // missing accounts are throttled too, and a 429 reveals nothing about existence.
         if (Helper::hitRateLimit('fs_reset_pass_ip_' . wp_hash(Helper::getIp()), 20)) {
             return $this->sendError([
                 'message' => __('Too many password reset requests. Please try again after 15 minutes.', 'fluent-support')
@@ -543,11 +541,8 @@ class AuthController extends Controller
         // translators: %s is the site name
         $linkText = apply_filters("fluent_support/reset_password_link", sprintf(__('Reset your password for %s', 'fluent-support'), get_bloginfo('name')));
 
-        // Issuance cooldown. get_password_reset_key() rotates the stored key, invalidating
-        // any link already sitting in the account owner's inbox, so an unthrottled caller
-        // could deny password recovery indefinitely. Suppressing the duplicate issuance is
-        // safe: reset mail only ever goes to the account owner, so whoever triggered the
-        // first send has already put a working link in that inbox.
+        // get_password_reset_key() invalidates the previous link, so repeated requests could
+        // block recovery. The owner already has a working link from the first send.
         $cooldownKey = 'fs_reset_pass_sent_' . wp_hash($user_data->ID);
 
         if (get_transient($cooldownKey)) {
@@ -599,11 +594,7 @@ class AuthController extends Controller
     }
 
     /**
-     * Single response for every password reset outcome.
-     *
-     * Whether the account exists, is disallowed, is not a member of this site or is
-     * inside the resend cooldown, the caller sees the same thing — otherwise the form
-     * confirms which usernames and email addresses are real.
+     * Same response for every outcome, so the form can't confirm which accounts exist.
      *
      * @return mixed
      */
@@ -615,7 +606,6 @@ class AuthController extends Controller
     }
 
     /**
-     * getMessages message will return the validation message regarding sign up or sign in
      * @param array $rules
      * @return mixed
      */
@@ -632,9 +622,8 @@ class AuthController extends Controller
     }
 
     /**
-     * createUser method will create new user
      * @param array $formData
-     * @return mixed
+     * @return int|false
      */
     public function createUser($formData = [])
     {
@@ -689,12 +678,17 @@ class AuthController extends Controller
     }
 
     /**
-     * maybeUpdateUser method will update user information if exists
-     * @param $userId
-     * @param $formData
+     * Sets the name fields from first/last name, if given.
+     *
+     * @param int $userId
+     * @param array $formData
      */
     public function maybeUpdateUser($userId, $formData)
     {
+        if (!$userId) {
+            return;
+        }
+
         $firstName = Arr::get($formData, 'first_name', '');
         $lastName = Arr::get($formData, 'last_name', '');
         $name = trim($firstName . ' ' . $lastName);
@@ -736,23 +730,21 @@ class AuthController extends Controller
     }
 
     public function addUserMetaData($userId, $formData) {
-        $customFieldsKey = apply_filters('fluent_support/custom_registration_form_fields_key', Helper::getBusinessSettings('custom_registration_form_field'));
+        $customFieldsKey = Helper::getCustomRegistrationFieldKeys();
 
         if (empty($customFieldsKey)) {
             return;
         }
 
         foreach ($customFieldsKey as $key) {
-            if (isset($formData[$key])) {
-                $fieldValue = $formData[$key];
-                update_user_meta($userId, $key, $fieldValue);
+            if (isset($formData[$key]) && is_scalar($formData[$key])) {
+                update_user_meta($userId, $key, sanitize_text_field($formData[$key]));
             }
         }
     }
 
     /**
-     * assignRole method will assign role to a given user id
-     * @param $userId
+     * @param int $userId
      */
     protected function assignRole($userId)
     {
@@ -762,7 +754,7 @@ class AuthController extends Controller
          * Action before assigning role to registered user
          *
          * @since v1.0.0
-         * @param array $data
+         * @param \WP_User $user
          */
         do_action('fluent_support/before_assigning_role', $user);
         /*
@@ -778,15 +770,14 @@ class AuthController extends Controller
          * Action after assigning role to registered user
          *
          * @since v1.0.0
-         * @param array $data
+         * @param \WP_User $user
          */
         do_action('fluent_support/after_assigning_role', $user);
     }
 
 
     /**
-     * login method will clear existing cookies and set new cookie for a given user id
-     * @param $userId
+     * @param int $userId
      */
     protected function login($userId)
     {

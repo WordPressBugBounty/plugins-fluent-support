@@ -10,8 +10,7 @@ use FluentSupport\Framework\Support\Arr;
 class EmailVerificationHandler
 {
     /**
-     * How long an issued signup verification code stays valid, in seconds.
-     * Matches the "valid for 10 minutes" copy in the verification email below.
+     * Must match the "valid for 10 minutes" copy in the email below.
      */
     const CODE_TTL_SECONDS = 10 * MINUTE_IN_SECONDS;
 
@@ -19,30 +18,23 @@ class EmailVerificationHandler
     {
         $email = strtolower(trim($formData['email']));
 
-        // IP bucket is a generous volumetric backstop (shared office/NAT IPs can have
-        // many unrelated signups); the email bucket is the primary throttle, since this
-        // endpoint is otherwise unauthenticated and can be used to mail-bomb any address.
+        // The email bucket is the main throttle against mail-bombing an address. The IP
+        // bucket is looser because offices and NATs share IPs.
         $ipKey = 'fs_signup_verify_ip_' . wp_hash(Helper::getIp());
         $emailKey = 'fs_signup_verify_email_' . wp_hash($email);
 
         /*
-         * Site-wide ceiling on signup verification mail, as a circuit breaker against a
-         * distributed attacker who rotates both source IP and target address and so never
-         * trips either bucket above. Deliberately generous: this is the one bucket a
-         * legitimate signup rush shares, and tripping it turns signup off for everyone,
-         * so it is sized to be unreachable by organic traffic and filterable for sites
-         * that genuinely run hotter.
+         * Site-wide hourly cap on signup verification mail, for attackers who rotate
+         * both IP and address. Tripping it blocks signup for everyone, so keep it well
+         * above organic traffic.
          *
          * @since v2.2.2
          * @param int $limit Signup verification emails allowed site-wide per hour.
          */
         $globalLimit = (int) apply_filters('fluent_support/signup_verification_hourly_limit', 100);
 
-        // Order matters: PHP short-circuits, so the global counter is only incremented by
-        // requests that already cleared the IP and email gates. Were it checked first, a
-        // flood from a single IP would burn the site-wide budget with requests that are
-        // about to be rejected anyway, handing an attacker a cheap way to trip the breaker
-        // and lock out every legitimate signup.
+        // Check the global bucket last. Short-circuiting means only requests that pass
+        // the IP and email gates count toward it, so one IP can't exhaust it.
         if (Helper::hitRateLimit($ipKey, 20)
             || Helper::hitRateLimit($emailKey, 5)
             || Helper::hitRateLimit('fs_signup_verify_global', $globalLimit, HOUR_IN_SECONDS)

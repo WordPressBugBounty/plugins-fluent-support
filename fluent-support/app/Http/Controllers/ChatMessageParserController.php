@@ -8,16 +8,14 @@ use FluentSupport\App\Services\ThirdParty\HandleSlackEvent;
 use FluentSupport\App\Services\ThirdParty\HandleTelegramEvent;
 
 /**
- *  ChatMessageParserController class is responsible for getting information from integrated 3rd party request and response
- * @package FluentSupport\App\Http\Controllers
- *
- * @version 1.0.0
+ * Incoming webhooks from chat integrations (Telegram, Slack).
  */
 
 class ChatMessageParserController extends Controller
 {
     /**
-     * handleTelegramWebhook will get the content from telegram, check the data validity and create response in a ticket
+     * Records a Telegram reply as a ticket response.
+     *
      * @param Request $request
      * @param HandleTelegramEvent $handler
      * @param string $token
@@ -48,10 +46,9 @@ class ChatMessageParserController extends Controller
     }
 
     /**
-     * handleSlackEvent responsible for getting information from integrated slack request and response
      * @param Request $request
      * @param HandleSlackEvent $handler
-     * @param $token
+     * @param string $token
      * @return array
      */
     public function handleSlackEvent(Request $request, HandleSlackEvent $handler, $token)
@@ -83,13 +80,8 @@ class ChatMessageParserController extends Controller
     }
 
     /**
-     * Verify webhook signature using platform-specific logic.
-     *
-     * Pro plugin or third-party code may hook into the filter
-     * 'fluent_support/verify_webhook_signature_{platform}' to enable
-     * cryptographic signature verification. When no verifier is
-     * registered, fall back to the existing token-based validation
-     * handled by the downstream webhook handlers.
+     * Signature checks are opt-in via fluent_support/verify_webhook_signature_{platform}.
+     * With no verifier hooked, the handlers' token check is the only guard.
      *
      * @param string $platform 'telegram' or 'slack'
      * @param Request $request

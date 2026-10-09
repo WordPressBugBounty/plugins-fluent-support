@@ -19,7 +19,8 @@ class FluentBotController extends Controller
 
     public function getPresetPrompts(Request $request)
     {
-        $type = $request->getSafe('type', 'sanitize_text_field');
+        // A missing type gets no presets rather than a TypeError.
+        $type = (string) $request->getSafe('type', 'sanitize_text_field', '');
 
         try {
             return (new FluentBotService())->getPresetPrompts($type);
@@ -30,9 +31,8 @@ class FluentBotController extends Controller
         }
     }
 
-    // Ticket-safe runtime config for the chat panel: tells the UI which products have a bot
-    // configured and whether a general bot exists. Never exposes bot IDs. Readable by any
-    // agent with ticket-route access so the panel works without AdminSettingsPolicy.
+    // Which products have a bot and whether a general bot exists, without bot IDs.
+    // Open to any agent with ticket access, not just settings managers.
     public function getRuntimeConfig()
     {
         $meta = Meta::where([
@@ -46,9 +46,7 @@ class FluentBotController extends Controller
             $settings = [];
         }
 
-        // generalBotEnabled defaults to true for backward compat with configs saved
-        // before the flag existed. The runtime-config consumer uses this to decide
-        // whether to show the "General Bot" option in the ticket-side product dropdown.
+        // Configs saved before this flag existed count as enabled.
         $generalBotEnabled = !array_key_exists('generalBotEnabled', $settings)
             || filter_var($settings['generalBotEnabled'], FILTER_VALIDATE_BOOLEAN);
 
@@ -116,9 +114,8 @@ class FluentBotController extends Controller
         $prompt = $request->getSafe('content', 'sanitize_text_field');
         $selectedText = $request->getSafe('selectedText', 'sanitize_text_field', '');
         $type = $request->getSafe('type', 'sanitize_text_field', 'response');
-        // Distinguish "key absent" (use full ticket context) from "explicit empty list"
-        // (user intentionally deselected all responses — keep selected mode).
-        // Normalize to non-empty int IDs and cap length to prevent abuse.
+        // Absent key means full ticket context. An empty list means the agent
+        // deselected every response, so stay in selected mode.
         $selectedConversations = $request->exists('selected_conversations')
             ? array_slice(
                 array_values(array_filter(array_map('intval', (array) $request->get('selected_conversations', [])))),
@@ -129,7 +126,6 @@ class FluentBotController extends Controller
         $webSearch = filter_var($request->get('web_search', false), FILTER_VALIDATE_BOOLEAN);
         $temperature = max(0, min(2, floatval($request->get('temperature', 0))));
 
-        // Cap and sanitize seed messages: only allowed roles, bounded content length, count capped.
         $seedMessagesRaw = array_slice((array) $request->get('conversation_history', []), -self::MAX_SEED_MESSAGES);
         $seedMessages = [];
         foreach ($seedMessagesRaw as $m) {
@@ -157,12 +153,9 @@ class FluentBotController extends Controller
             $ticket = Ticket::findOrFail($ticketId);
             $this->ensureCanAccessTicket($ticket);
 
-            // Authorization passed — safe to touch ticket meta.
-            // If client requests a reset, clear stored chat mapping before reading.
-            // Otherwise only use the ticket's stored chat_id — ignore client-supplied values.
+            // Only the ticket's stored chat_id is used, never one from the client.
             if ($resetChat) {
-                // Match the stricter permission gate used by deleteChatId — broader
-                // ticket-read access should not be enough to clear persisted chat state.
+                // Same gate as deleteChatId. Read access isn't enough to clear chat state.
                 if (!(\FluentSupport\App\Modules\PermissionManager::canManageTickets()
                     || \FluentSupport\App\Modules\PermissionManager::currentUserCan('fst_draft_reply'))) {
                     throw new \Exception(__('You do not have permission to reset chat', 'fluent-support'));
@@ -173,7 +166,7 @@ class FluentBotController extends Controller
             } else {
                 $storedChat = $this->getTicketMeta($ticketId, '_fluent_bot_chat_id');
                 $conversationId = $storedChat ? $storedChat->value : '';
-                // Guard against corrupt stored values; fall back to fresh chat upstream
+                // A corrupt stored value starts a fresh chat upstream.
                 if ($conversationId && !preg_match(self::CHAT_ID_PATTERN, $conversationId)) {
                     $conversationId = '';
                 }
@@ -183,18 +176,17 @@ class FluentBotController extends Controller
                 $result = $customAI->modifyResponse($prompt, $selectedText, $ticketId);
                 return $result;
             } else {
-                // Skip eager-load when selected-context mode is active — helper fetches targeted rows
+                // In selected-context mode the service loads only the chosen rows.
                 if ($selectedConversations === null) {
                     $ticket->load('responses');
                 }
 
-                // Prevent WordPress and PHP from flushing/compressing buffers on shutdown
+                // Raw SSE: no compression, no buffers, no flush on shutdown.
                 remove_action('shutdown', 'wp_ob_end_flush_all', 1);
                 @ini_set('zlib.output_compression', 'Off');
                 @ini_set('output_buffering', 'Off');
                 @ini_set('output_handler', '');
 
-                // Clear all output buffers for raw SSE streaming
                 $maxLevels = 10;
                 while (ob_get_level() && $maxLevels-- > 0) {
                     @ob_end_clean();
@@ -205,15 +197,12 @@ class FluentBotController extends Controller
                 header('Connection: keep-alive');
                 header('X-Accel-Buffering: no');
 
-                // Send initial connection event
                 echo "event: connected\n";
                 echo "data: Connection established\n\n";
                 flush();
 
-                // Start streaming response
                 $customAI->generateStreamResponse($prompt, $ticket, $productId, $conversationId ?: null, $selectedConversations, $includeTicketContent, $seedMessages ?: null, $webSearch, $temperature);
 
-                // Send end event
                 echo "event: end\n";
                 echo "data: Stream completed\n\n";
                 flush();
@@ -221,9 +210,7 @@ class FluentBotController extends Controller
                 exit;
             }
         } catch (\Exception $e) {
-            // Send error as SSE event. Inline message extraction here because
-            // Helper::getSafeErrorMessage() throws ValidationException and would
-            // short-circuit the echo/flush/exit below.
+            // Not Helper::getSafeErrorMessage(): it throws, and the error must go out as an SSE event.
             $message = $e->getMessage() ?: __('Something went wrong. Please try again later.', 'fluent-support');
             echo "event: error\n";
             echo "data: " . json_encode(['message' => esc_html($message)]) . "\n\n";
@@ -284,12 +271,8 @@ class FluentBotController extends Controller
     }
 
     /**
-     * Reconnect to the ticket's in-flight FluentBot turn and stream its buffered SSE
-     * to the browser. Used after a refresh or a conversation switch so a turn that
-     * is still running upstream renders live instead of appearing as an empty panel.
-     *
-     * Emits `idle` (via the upstream) when nothing is buffered, so the client can
-     * stop without special-casing.
+     * Re-attach to a FluentBot turn still running upstream, e.g. after a page refresh.
+     * Upstream sends `idle` when nothing is buffered.
      */
     public function resumeChatStream(Request $request, $id)
     {
@@ -299,8 +282,7 @@ class FluentBotController extends Controller
         $meta = $this->getTicketMeta($ticketId, '_fluent_bot_chat_id');
         $chatId = $meta ? (string) $meta->value : '';
 
-        // Only ever resume a chat this ticket owns, and only a well-formed id —
-        // the id is interpolated into the upstream URL.
+        // The id goes into the upstream URL, so it must be well-formed.
         if (!$chatId || !preg_match(self::CHAT_ID_PATTERN, $chatId)) {
             return $this->sendError(['message' => __('No conversation to resume.', 'fluent-support')], 404);
         }
@@ -308,13 +290,12 @@ class FluentBotController extends Controller
         $productMeta = $this->getTicketMeta($ticketId, '_fluent_bot_chat_product');
         $productId = $productMeta ? (int) $productMeta->value : $request->getSafe('product_id', 'intval');
 
-        // Prevent WordPress and PHP from flushing/compressing buffers on shutdown
+        // Raw SSE: no compression, no buffers, no flush on shutdown.
         remove_action('shutdown', 'wp_ob_end_flush_all', 1);
         @ini_set('zlib.output_compression', 'Off');
         @ini_set('output_buffering', 'Off');
         @ini_set('output_handler', '');
 
-        // Clear all output buffers for raw SSE streaming
         $maxLevels = 10;
         while (ob_get_level() && $maxLevels-- > 0) {
             @ob_end_clean();
@@ -364,15 +345,13 @@ class FluentBotController extends Controller
         $productId = $request->getSafe('product_id', 'intval', 0);
         $title = $request->getSafe('title', 'sanitize_text_field', '');
 
-        // Validate UUID format
         if (!$chatId || !preg_match(self::CHAT_ID_PATTERN, $chatId)) {
             return $this->sendError(['message' => __('Invalid chat_id format', 'fluent-support')], 422);
         }
 
         $db = \FluentSupport\App\App::getInstance('db');
         $result = $db->transaction(function () use ($ticketId, $chatId, $productId) {
-            // Lock the ticket row (always exists) to serialize concurrent first-writes for this ticket.
-            // lockForUpdate on a non-existent meta row is a no-op, so we anchor to the parent row instead.
+            // Serialize concurrent first-writes. The meta row may not exist yet, so lock the ticket row.
             Ticket::where('id', $ticketId)->lockForUpdate()->first();
 
             $existing = Meta::where([
@@ -381,9 +360,7 @@ class FluentBotController extends Controller
                 'key'         => '_fluent_bot_chat_id',
             ])->orderByDesc('id')->first();
 
-            // Only conflict if the stored value is a valid UUID that differs from the new one.
-            // A corrupt/legacy stored value should be overwritten — the stream endpoint already
-            // treats it as empty, so keeping the 409 would trap tickets in a broken state.
+            // A corrupt stored value is overwritten. The stream endpoint already treats it as empty.
             if ($existing
                 && $existing->value
                 && preg_match(self::CHAT_ID_PATTERN, (string) $existing->value)
@@ -400,8 +377,6 @@ class FluentBotController extends Controller
             return $this->sendError(['message' => $result['error']], 409);
         }
 
-        // Track the conversation so it appears in the ticket's "Past conversations"
-        // list. Idempotent per chat_id — repeated saves of the same id are no-ops.
         $this->appendChatHistory($ticketId, $chatId, $productId, $title);
 
         return [
@@ -427,9 +402,8 @@ class FluentBotController extends Controller
             Meta::create(array_merge($where, ['value' => $value]));
         }
 
-        // Do not prune siblings here — concurrent first-writes could race and delete each
-        // other's inserts, leaving zero rows. Reads use orderByDesc('id')->first() so
-        // duplicates are harmless at read time. saveChatId() serializes via ticket-row lock.
+        // Don't prune duplicates: concurrent writers could delete each other's rows.
+        // Reads take the newest row, so duplicates are harmless.
     }
 
     private function getTicketMeta($ticketId, $key)
@@ -470,8 +444,7 @@ class FluentBotController extends Controller
     }
 
     /**
-     * List the ticket's past FluentBot conversations (newest first) plus the
-     * currently-active chat_id, for the "Past conversations" switcher.
+     * Past FluentBot conversations, newest first, plus the active chat_id.
      */
     public function getConversations(Request $request, $id)
     {
@@ -487,9 +460,8 @@ class FluentBotController extends Controller
     }
 
     /**
-     * Make a past conversation the active one so the next message continues it.
-     * Only a chat_id already recorded in THIS ticket's history may be selected —
-     * the stream endpoint trusts the stored chat_id, so this is the ownership gate.
+     * The stream endpoint trusts the stored chat_id, so only ids from this ticket's
+     * own history may be activated.
      */
     public function switchConversation(Request $request, $id)
     {
@@ -533,8 +505,7 @@ class FluentBotController extends Controller
     }
 
     /**
-     * Prepend a conversation to the ticket's history. Idempotent per chat_id;
-     * capped so ticket meta cannot grow unbounded.
+     * Idempotent per chat_id. Capped at 20 entries.
      */
     private function appendChatHistory($ticketId, $chatId, $productId, $title = '')
     {
@@ -580,7 +551,6 @@ class FluentBotController extends Controller
         $knownIds = (array) $request->get('known_ids', []);
         $includeTicketContent = filter_var($request->get('include_ticket_content', true), FILTER_VALIDATE_BOOLEAN);
 
-        // Cap array sizes to prevent meta-row bloat from malicious input
         $data = [
             'selectedIds'          => array_slice(array_map('intval', $selectedIds), 0, 500),
             'knownIds'             => array_slice(array_map('intval', $knownIds), 0, 500),
@@ -613,7 +583,7 @@ class FluentBotController extends Controller
         $ticketId = intval($id);
         $this->authorizeTicketAccess($ticketId);
 
-        // fluent-bot Message PKs are UUIDs — sanitize as text, not intval.
+        // Message ids are UUIDs, not integers.
         $messageId = $request->getSafe('message_id', 'sanitize_text_field');
         $reaction = $request->getSafe('reaction', 'sanitize_text_field');
         $comment = $request->getSafe('comments', 'sanitize_textarea_field', '');
@@ -646,7 +616,6 @@ class FluentBotController extends Controller
         $ticketId = intval($id);
         $this->authorizeTicketAccess($ticketId);
 
-        // fluent-bot Feedback PKs are integers (unlike message ids, which are UUIDs).
         $feedbackId = intval($feedback_id);
 
         if (!$feedbackId || $feedbackId < 1) {

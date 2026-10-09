@@ -17,9 +17,8 @@ class Ticket extends Model
     protected $dates = ['waiting_since'];
 
     /**
-     * The ticket hash is a bearer credential for the signed public ticket view,
-     * so it must never be serialized into an API response. PHP property access
-     * is unaffected, which is what Helper::getTicketViewSignedUrl() relies on.
+     * The hash is a bearer credential for the public ticket view, so keep it
+     * out of API responses. Property access still works for signed URLs.
      *
      * @var array
      */
@@ -81,9 +80,8 @@ class Ticket extends Model
         });
 
         static::updating(function ($model) {
-            // A hash handed out for one customer must stop working the moment
-            // the ticket belongs to somebody else, otherwise every link already
-            // emailed for it keeps authorizing read, reply, close and reopen.
+            // Rotate the hash on customer change so links already emailed to
+            // the previous customer stop working.
             if ($model->isDirty('customer_id')) {
                 $model->hash = bin2hex(random_bytes(16));
             }
@@ -96,17 +94,15 @@ class Ticket extends Model
         });
 
         static::deleting(function ($model) {
-            //Delete the ticket meta
             Meta::where('object_type', 'ticket_meta')->where('object_id', $model->id)->delete();
-            //Delete all cc info for the ticket
+            // CC info
             Meta::where('object_type', 'ticket')->where('object_id', $model->id)->delete();
-            //Delete draft info
+            // Drafts
             Meta::where('object_type', '_fs_auto_draft')->where('object_id', $model->id)->delete();
-            //Delete internal notifications and notification recipient rows for the ticket
             Notification::deleteByTicketId($model->id);
-            //delete the responses first (their attachments are cleaned up by Conversation::deleting)
+            // Response attachments are cleaned up by Conversation::deleting
             Conversation::deleteAll($model->id);
-            // Delete ticket-level attachments (conversation_id IS NULL) and remove the ticket upload directory
+            // Ticket-level attachments, plus the ticket upload directory
             $class = __NAMESPACE__ . '\Attachment';
             $ticketAttachments = $class::where('ticket_id', $model->id)->whereNull('conversation_id')->get();
             $class::purgeAttachments($ticketAttachments, $model->id);
@@ -115,7 +111,6 @@ class Ticket extends Model
     }
 
     /**
-     * $searchable Columns in table to search
      * @var array
      */
     protected $searchable = [
@@ -128,7 +123,8 @@ class Ticket extends Model
     ];
 
     /**
-     * Local scope to filter tickets by search/query string
+     * Supports `column:value` to match a single fillable column.
+     *
      * @param ModelQueryBuilder $query
      * @param string $search
      * @return ModelQueryBuilder
@@ -169,9 +165,8 @@ class Ticket extends Model
     }
 
     /**
-     * Local scope to filter tickets by different filtering condition
      * @param ModelQueryBuilder $query
-     * @param mixed $search
+     * @param array $search
      * @return ModelQueryBuilder
      */
 
@@ -179,22 +174,18 @@ class Ticket extends Model
     {
         foreach ($search as $s) {
             $operator = $s['operator'];
-            //If selected item for ticket either title or content
             if (in_array($s['property'], ['title', 'content'])) {
-                //If the selected condition is contains, query operator id LIKE
                 if ($operator == 'contains') {
                     $query = $query->where(function ($query) use ($s) {
                         $query->where($s['property'], 'LIKE', "%" . $s['value'] . "%");
                     });
                 } elseif ($operator == 'not_contains') {
-                    //If the selected condition is not_contains, query operator id NOT LIKE
                     $query = $query->where(function ($query) use ($s) {
                         $query->where($s['property'], 'NOT LIKE', '%' . $s['value'] . '%');
                     });
                 }
             }
 
-            //If selected item is Ticket Conversation Content
             if ($s['property'] == 'conversation_content') {
                 $operator = $s['operator'];
                 if ($operator == 'contains') {
@@ -209,12 +200,14 @@ class Ticket extends Model
                 }
             }
 
-            //If selected item is Ticket created or Last Response or Customer Waiting For, or Last Agent Response or Last Customer Response
+            if ($s['property'] == 'source') {
+                $query = static::buildSourceFilterQuery($query, $s);
+            }
+
             if (in_array($s['property'], ['created_at', 'updated_at', 'waiting_since', 'last_agent_response', 'last_customer_response'])) {
                 $query = (new \FluentSupport\App\Models\Ticket())->buildDateBaseFilterQuery($query, $s);
             }
 
-            //If selected item is Ticket Status or Client Priority or Agent Priority or Tags or Product or Waiting For Reply
             if (in_array($s['property'], ['status', 'client_priority', 'priority', 'tags', 'product', 'waiting_for_reply', 'agent_id', 'mailbox_id'])) {
                 $query = (new \FluentSupport\App\Models\Ticket())->buildPropertiesFilterQuery($query, $s);
             }
@@ -222,8 +215,76 @@ class Ticket extends Model
         return $query;
     }
 
+    /** Advanced-filter value for tickets with no recorded source (older tickets). */
+    const SOURCE_NONE = '__none__';
+
     /**
-     * Local scope to filter subscribers by search/query string
+     * Where tickets come from, for the advanced filter's Source field.
+     *
+     * @return array<string,string> source => label
+     */
+    public static function sourceFilterOptions()
+    {
+        return apply_filters('fluent_support/ticket_source_filter_options', [
+            'web'                          => __('Web', 'fluent-support'),
+            'email'                        => __('Email', 'fluent-support'),
+            self::SOURCE_AGENT_INITIATED   => __('Agent outreach', 'fluent-support'),
+            'mcp'                          => __('MCP (AI agents)', 'fluent-support'),
+            'telegram'                     => __('Telegram', 'fluent-support'),
+            'slack'                        => __('Slack', 'fluent-support'),
+            'whatsapp'                     => __('WhatsApp', 'fluent-support'),
+            'awesome-support'              => __('Imported: Awesome Support', 'fluent-support'),
+            'freshdesk'                    => __('Imported: Freshdesk', 'fluent-support'),
+            'helpscout'                    => __('Imported: Help Scout', 'fluent-support'),
+            'js-helpdesk'                  => __('Imported: JS Help Desk', 'fluent-support'),
+            'support-candy'                => __('Imported: SupportCandy', 'fluent-support'),
+            'zendesk'                      => __('Imported: Zendesk', 'fluent-support'),
+            self::SOURCE_NONE              => __('No source', 'fluent-support'),
+        ]);
+    }
+
+    /**
+     * Source "in" / "not in". SOURCE_NONE stands for NULL or empty, which SQL's
+     * IN and NOT IN would otherwise skip.
+     *
+     * @param \FluentSupport\Framework\Database\Orm\Builder $query
+     * @param array $filter
+     * @return \FluentSupport\Framework\Database\Orm\Builder
+     */
+    public static function buildSourceFilterQuery($query, $filter)
+    {
+        $values = array_values(array_filter(array_map('sanitize_text_field', (array) Arr::get($filter, 'value', [])), 'strlen'));
+        if (!$values) {
+            return $query;
+        }
+
+        $includeNone = in_array(self::SOURCE_NONE, $values, true);
+        $sources = array_values(array_diff($values, [self::SOURCE_NONE]));
+
+        if (Arr::get($filter, 'operator') === 'not_in') {
+            return $query->where(function ($q) use ($sources, $includeNone) {
+                if ($includeNone) {
+                    $q->whereNotNull('source')->where('source', '!=', '');
+                    if ($sources) {
+                        $q->whereNotIn('source', $sources);
+                    }
+                } else {
+                    $q->whereNotIn('source', $sources)->orWhereNull('source');
+                }
+            });
+        }
+
+        return $query->where(function ($q) use ($sources, $includeNone) {
+            if ($sources) {
+                $q->whereIn('source', $sources);
+            }
+            if ($includeNone) {
+                $q->orWhereNull('source')->orWhere('source', '');
+            }
+        });
+    }
+
+    /**
      * @param ModelQueryBuilder $query
      * @param array $statuses
      * @return ModelQueryBuilder
@@ -238,16 +299,9 @@ class Ticket extends Model
     }
 
     /**
-     * Who replied last on this ticket, derived from the already-loaded
-     * last_agent_response / last_customer_response timestamp columns.
-     *
-     * Returns 'agent', 'customer', or null. This is the per-ticket value behind
-     * the `waiting_for_reply` filter and mirrors the timestamp comparison in
-     * scopeWaitingOnly() (which lives in SQL, so it can't share this PHP code).
-     *
-     * Note: boot() seeds last_customer_response on creation, so a brand-new
-     * ticket with no agent reply correctly resolves to 'customer' (awaiting an
-     * agent). null is reserved for the rare case where neither timestamp is set.
+     * Who replied last: 'agent', 'customer', or null when neither timestamp is
+     * set. PHP counterpart of the timestamp check in scopeWaitingOnly(). A new
+     * ticket resolves to 'customer' because boot() seeds last_customer_response.
      *
      * @return string|null
      */
@@ -266,12 +320,12 @@ class Ticket extends Model
             return 'agent';
         }
 
-        // Tie (same second) resolves to 'customer' — the waiting bias used by scopeWaitingOnly.
+        // A tie resolves to 'customer'. scopeWaitingOnly() uses a strict <, so SQL treats a tie as answered.
         return strtotime($customerAt) >= strtotime($agentAt) ? 'customer' : 'agent';
     }
 
     /**
-     * Local scope to filter tickets by not response by agent
+     * Tickets awaiting an agent reply.
      * @param $query
      * @return mixed
      */
@@ -286,8 +340,6 @@ class Ticket extends Model
     }
 
     /**
-     * scopeApplyFilters method will filet ticket based on the selected filters
-     * This method will get filter option as parameter, loop through and apply conditions in query
      * @param $query
      * @param $filters
      * @return ModelQueryBuilder
@@ -299,16 +351,12 @@ class Ticket extends Model
             if (!$filterValue && ($filterValue !== '0' && $filterValue !== 0)) {
                 continue;
             }
-            //If filer using status
             if ($filterKey == 'status_type') {
-                //Get list of ticket status
                 $statusArray = Helper::getTkStatusesByGroupName($filterValue);
                 if ($statusArray) {
-                    //Apply filet where status in
                     $query->whereIn('status', $statusArray);
                 }
             } else if (in_array($filterKey, $supportedColumns)) {
-                // Use whereIn for all supported columns (they all now support multi-select)
                 if (is_array($filterValue)) {
                     $query->whereIn($filterKey, $filterValue);
                 } else {
@@ -318,28 +366,22 @@ class Ticket extends Model
                 if ($filterValue != 'yes') {
                     continue;
                 }
-                //Apply filter where no response by agent
                 $query = $this->scopeWaitingOnly($query);
             } else if ($filterKey == 'agent_id') {
-                // Handle array of agent IDs for multi-select
                 if (is_array($filterValue)) {
-                    // Check if 'unassigned' is in the array
                     $hasUnassigned = in_array('unassigned', $filterValue);
                     $agentIds = array_filter($filterValue, function($v) {
                         return $v !== 'unassigned';
                     });
 
                     if ($hasUnassigned && !empty($agentIds)) {
-                        // Include both unassigned and specific agents
                         $query->where(function($q) use ($agentIds) {
                             $q->whereNull('agent_id')
                               ->orWhereIn('agent_id', $agentIds);
                         });
                     } elseif ($hasUnassigned) {
-                        // Only unassigned
                         $query->whereNull('agent_id');
                     } elseif (!empty($agentIds)) {
-                        // Only specific agents
                         if (defined('FLUENTSUPPORTPRO')) {
                             if (isset($filters['watcher']) && $filters['watcher'] == 'watcher') {
                                 $watcherTickets = [];
@@ -355,7 +397,7 @@ class Ticket extends Model
                         }
                     }
                 } else {
-                    // Single value (backward compatibility)
+                    // Single value (legacy)
                     if ($filterValue == 'unassigned') {
                         $query->whereNull($filterKey);
                     } else {
@@ -364,7 +406,6 @@ class Ticket extends Model
                                 $watcherTickets = TicketHelper::getWatcherTicketIds($filterValue);
                                 $query->whereIn('id', $watcherTickets);
                             } else {
-                                //Apply filter, get only assigned ticket
                                 $query->where($filterKey, $filterValue);
                             }
                         } else {
@@ -390,7 +431,6 @@ class Ticket extends Model
                 if (!$filterValue) {
                     continue;
                 }
-                //Apply filter where ticket only has this tag id
                 $query->whereHas('tags', function ($q) use ($filterValue) {
                     $q->whereIn('tag_id', $filterValue);
                 });
@@ -401,7 +441,6 @@ class Ticket extends Model
     }
 
     /**
-     * Local scope to filter tickets by agent id
      * @param ModelQueryBuilder $query
      * @param int $agentId
      * @return ModelQueryBuilder
@@ -416,7 +455,6 @@ class Ticket extends Model
     }
 
     /**
-     * Local scope to filter subscribers by search/query string
      * @param ModelQueryBuilder $query
      * @param int $customerId
      * @return ModelQueryBuilder
@@ -429,7 +467,6 @@ class Ticket extends Model
     }
 
     /**
-     * Local scope to filter subscribers by search/query string
      * @param ModelQueryBuilder $query
      * @param int $productId
      * @return ModelQueryBuilder
@@ -444,7 +481,6 @@ class Ticket extends Model
     }
 
     /**
-     * Local scope to filter subscribers by search/query string
      * @param ModelQueryBuilder $query
      * @param array $priorities
      * @return ModelQueryBuilder
@@ -559,7 +595,6 @@ class Ticket extends Model
     }
 
     /**
-     * Relation builder
      * @param $relation
      * @param $query
      * @param $method
@@ -592,7 +627,6 @@ class Ticket extends Model
     }
 
     /**
-     * get tickets by advanced filter segment data
      * @param $query
      * @param $filter
      * @return ModelQueryBuilder
@@ -624,7 +658,6 @@ class Ticket extends Model
     }
 
     /**
-     * method to search by properties
      * @param $provider
      * @param $query
      * @param $search
@@ -669,7 +702,7 @@ class Ticket extends Model
     }
 
     /**
-     * Filter by ticket general properties like customer name, agent name etc
+     * Filter by fields on the related customer or agent.
      * @param $provider
      * @param $query
      * @param $filters
@@ -703,7 +736,8 @@ class Ticket extends Model
     }
 
     /**
-     * One2Many: Customer has to many Click Tickets
+     * Newest first.
+     *
      * @return Model Collection
      */
     public function responses()
@@ -714,6 +748,37 @@ class Ticket extends Model
             $class, 'ticket_id', 'id'
         )->orderBy('created_at', 'desc')
             ->orderBy('id', 'desc');
+    }
+
+    /** source value for a ticket an agent opened to reach out to the customer. */
+    const SOURCE_AGENT_INITIATED = 'agent_initiated';
+
+    /**
+     * Whether an agent opened this ticket to reach out. The message is then the
+     * agent's first response, and the ticket body is only a placeholder.
+     *
+     * @return bool
+     */
+    public function isAgentInitiated()
+    {
+        if ($this->source === self::SOURCE_AGENT_INITIATED) {
+            return true;
+        }
+
+        // Before 2.4.1 only the "initialized this ticket" placeholder body marked it.
+        return $this->created_by && self::hasLegacyAgentInitiatedMarker($this->content);
+    }
+
+    /**
+     * @param string $content
+     * @return bool
+     */
+    public static function hasLegacyAgentInitiatedMarker($content)
+    {
+        $content = (string) $content;
+
+        return strpos($content, ' initialized this ticket') !== false
+            || strpos($content, __(' initialized this ticket', 'fluent-support')) !== false;
     }
 
     public function preview_response()
@@ -744,7 +809,6 @@ class Ticket extends Model
     }
 
     /**
-     * One2one: Customer has to many Click Tickets
      * @return Model Collection
      */
     public function customer()
@@ -757,7 +821,6 @@ class Ticket extends Model
     }
 
     /**
-     * One2one: Customer has to many Click Tickets
      * @return Model Collection
      */
     public function agent()
@@ -815,7 +878,6 @@ class Ticket extends Model
          * @param object $ticket
          */
         do_action('fluent_support/deleting_ticket', $this);
-        // Delete the ticket
         $this->delete();
     }
 
@@ -966,7 +1028,7 @@ class Ticket extends Model
     }
 
     /**
-     * @param $data This is the data that will be saved to the ticket_meta for custom fields
+     * @param array $data Custom field values keyed by field key.
      * @return bool
      */
     public function syncCustomFields($data)
@@ -1043,9 +1105,8 @@ class Ticket extends Model
     }
 
     /**
-     * This method will assign tags to the ticket
-     * @param $tagIds This is the array of tag ids that will be assigned to the ticket
-     * @return \FluentSupport\App\Models\Ticket
+     * @param int|array $tagIds
+     * @return bool True if any tag was added.
      */
     public function applyTags($tagIds)
     {
@@ -1074,9 +1135,8 @@ class Ticket extends Model
     }
 
     /**
-     * This method will remove tags from ticket
-     * @param $tagIds This is the array of tag ids that will be removed from the ticket
-     * @return \FluentSupport\App\Models\Ticket
+     * @param int|array $tagIds
+     * @return bool True if any tag was removed.
      */
     public function detachTags($tagIds)
     {
@@ -1139,14 +1199,6 @@ class Ticket extends Model
 
         return (new TicketService())->storeTicket($ticketData, $customer);
     }
-
-    /**
-     * This `createResponse` will create a response for a ticket
-     * @param array $data
-     * @param int $ticketId
-     * @return array
-     * @throws Exception
-     */
 
     public static function countTicketByMailBoxId($mailbox_id)
     {

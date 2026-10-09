@@ -5,9 +5,7 @@ namespace FluentSupport\App\Services\Notifications;
 class MentionParser
 {
     /**
-     * Extract agent IDs from message content.
-     *
-     * Handles two mention formats:
+     * Agent IDs mentioned in the content, in either format:
      *   - Rich editor:       <span class="fs_agent_mention" data-mention-username="7">
      *   - Plain-text editor: @[7:Display Name]
      *
@@ -24,7 +22,6 @@ class MentionParser
 
         $ids = [];
 
-        // Rich editor — span with numeric data-mention-username.
         if (stripos($content, 'data-mention-username') !== false) {
             preg_match_all(
                 '/<span\b[^>]*\bclass=["\'][^"\']*\bfs_agent_mention\b[^"\']*["\'][^>]*\bdata-mention-username=["\'](\d+)["\'][^>]*>/i',
@@ -37,7 +34,6 @@ class MentionParser
             }
         }
 
-        // Plain-text editor — @[agentId:Display Name] token.
         if (strpos($content, '@[') !== false) {
             preg_match_all('/@\[(\d+):[^\]]+\]/', $content, $tokenMatches);
 

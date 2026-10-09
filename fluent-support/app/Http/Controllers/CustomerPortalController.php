@@ -4,25 +4,22 @@ namespace FluentSupport\App\Http\Controllers;
 
 use Exception;
 use FluentSupport\App\Hooks\Handlers\ReCaptchaHandler;
+use FluentSupport\App\Http\Policies\PortalPolicy;
 use FluentSupport\App\Http\Requests\TicketResponseRequest;
 use FluentSupport\App\Models\Product;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Services\CustomerPortalService;
 use FluentSupport\App\Services\Helper;
+use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\Framework\Http\Request\Request;
 use FluentSupport\Framework\Support\Arr;
 
 /**
- * CustomerPortalController class for REST API
- * This class is responsible for getting data for all request related to customer and customer portal
- * @package FluentSupport\App\Http\Controllers
- *
- * @version 1.0.0
+ * Customer portal endpoints.
  */
 class CustomerPortalController extends Controller
 {
     /**
-     * getTickets will generate ticket information with customer and agents by customer
      * @param Request $request
      * @return array|\WP_REST_Response
      */
@@ -89,6 +86,12 @@ class CustomerPortalController extends Controller
             ->filterByProductId(Arr::get($ticketOptions, 'filters.product_id'))
             ->orderBy($sortBy, $sortType);
 
+        // An agent acting for a customer only sees the tickets they could open themselves.
+        // Site admins have full access and may not have an agent record at all.
+        if ($onBehalf && !current_user_can('manage_options')) {
+            (new AgentTicketAccess())->applyAccessScope($ticketsQuery);
+        }
+
         do_action_ref_array('fluent_support/customer_portal/tickets_query', [&$ticketsQuery, $customer, $request]);
 
         $tickets = $ticketsQuery->paginate($request->getInt('per_page', 10));
@@ -99,18 +102,22 @@ class CustomerPortalController extends Controller
         }
 
         return [
-            'tickets' => $tickets
+            'tickets' => CustomerPortalService::hidePrivateTicketFields($tickets)
         ];
     }
 
     /**
-     * createTicket method will create ticket submitted by customers
      * @param Request $request
      * @return array | \WP_REST_Response
      */
     public function createTicket(Request $request)
     {
-        if (ReCaptchaHandler::isRecaptchaApplicable('ticket_form')) {
+        // A remote portal filing for a customer can't answer a captcha. That takes a user
+        // allowed to act on_behalf (an admin, or an agent who manages all tickets), checked
+        // here, never a flag the client sends. Customers in the browser keep the captcha.
+        $isOnBehalfClient = $this->sanitizeOnBehalf($request) && PortalPolicy::canActOnBehalf();
+
+        if (!$isOnBehalfClient && ReCaptchaHandler::isRecaptchaApplicable('ticket_form')) {
             $captchaResponse = $request->getSafe('g-recaptcha-response', 'sanitize_text_field');
             $isValidCaptcha = $captchaResponse && ReCaptchaHandler::validateRecaptcha(
                 $captchaResponse, null, null, 'create_ticket'
@@ -188,6 +195,19 @@ class CustomerPortalController extends Controller
             $userIP = $onBehalf['last_ip_address'];
         }
 
+        // An agent acting for a customer may only file tickets into mailboxes they can
+        // access. Checked before the customer is resolved, which may create one.
+        if ($onBehalf && !current_user_can('manage_options')) {
+            $mailboxId = (new CustomerPortalService())->resolveMailboxId($request->getSafe('mailbox_id', 'intval'));
+
+            if ($mailboxId && in_array((int) $mailboxId, (new AgentTicketAccess())->getRestrictedMailboxIds(), true)) {
+                return $this->sendError([
+                    'message'    => __('You do not have access to this mailbox.', 'fluent-support'),
+                    'error_type' => '403'
+                ], 403);
+            }
+        }
+
         try {
             $customer = (new CustomerPortalService())->resolveCustomer($onBehalf, $userIP, true);
 
@@ -218,11 +238,11 @@ class CustomerPortalController extends Controller
 
             $defaultMailbox = Helper::getDefaultMailBox();
             $defaultMailboxId = $defaultMailbox ? $defaultMailbox->id : null;
-            $ticket = (new CustomerPortalService())->createTicket($customer, $data, $request->getSafe('mailbox_id', 'intval', $defaultMailboxId));
+            $ticket = (new CustomerPortalService())->createTicket($customer, $data, $request->getSafe('mailbox_id', 'intval', $defaultMailboxId), (bool) $onBehalf);
 
             return [
                 'message' => __('Ticket has been created successfully', 'fluent-support'),
-                'ticket'  => $ticket
+                'ticket'  => CustomerPortalService::hidePrivateTicketFields($ticket)
             ];
         } catch (\Exception $e) {
             return $this->sendError([
@@ -233,9 +253,8 @@ class CustomerPortalController extends Controller
     }
 
     /**
-     * getTicket method will get the ticket information with customer and agent as well as response in a ticket by ticket id
      * @param Request $request
-     * @param $ticket_id
+     * @param int $ticket_id
      * @return array|\WP_REST_Response
      */
     public function getTicket(Request $request, $ticket_id)
@@ -253,9 +272,8 @@ class CustomerPortalController extends Controller
     }
 
     /**
-     * createResponse method will create response by customer in a ticket by ticket id
-     * @param Request $request
-     * @param $ticket_id
+     * @param TicketResponseRequest $request
+     * @param int $ticket_id
      * @return array|\WP_REST_Response
      * @throws \FluentSupport\Framework\Validator\ValidationException
      */
@@ -288,9 +306,8 @@ class CustomerPortalController extends Controller
     }
 
     /**
-     * This `closeTicket` is responsible for closing ticket by ticket id
      * @param Request $request
-     * @param $ticket_id
+     * @param int $ticket_id
      * @return array
      */
     public function closeTicket(Request $request, $ticket_id)
@@ -308,9 +325,8 @@ class CustomerPortalController extends Controller
     }
 
     /**
-     * closeTicket method will re-open a ticket by customer using ticket id
      * @param Request $request
-     * @param $ticket_id
+     * @param int $ticket_id
      * @return array
      */
     public function reOpenTicket(Request $request, $ticket_id)
@@ -332,7 +348,7 @@ class CustomerPortalController extends Controller
 
         $customerPortalService = new CustomerPortalService();
 
-        // just for validation
+        // Throws unless the customer can access this ticket.
         $ticket = Ticket::with(['customer'])->wherePublicIdentifier($ticketId)->firstOrFail();
         $customerAdditionalData = $this->getCustomerAdditionalData($request);
         $customer = $customerPortalService->getCustomer($customerAdditionalData, $ticket);
@@ -352,7 +368,8 @@ class CustomerPortalController extends Controller
     }
 
     /**
-     * getPublicOptions method will return the list of product and customer priorities
+     * Products and customer ticket priorities.
+     *
      * @return array
      */
     public function getPublicOptions()
@@ -366,7 +383,6 @@ class CustomerPortalController extends Controller
     }
 
     /**
-     * getCustomFieldsRender method will return the list of custom fields
      * @return array|array[]
      */
     public function getCustomFieldsRender()
@@ -384,7 +400,6 @@ class CustomerPortalController extends Controller
 
 
     /**
-     * logout method will logout the customer
      * @return mixed
      */
     public function logout()
@@ -409,31 +424,11 @@ class CustomerPortalController extends Controller
     }
 
     /**
-     * Read the `on_behalf` identity payload from the request in a predictable shape.
-     * Only an array of scalars is accepted; anything else (a scalar, or nested
-     * arrays) is discarded so callers can never hand a non-string to
-     * sanitize_text_field(). An empty result makes resolveCustomer() fall back to
-     * the logged-in user instead of a request-supplied identity.
-     *
      * @param Request $request
      * @return array
      */
     private function sanitizeOnBehalf($request)
     {
-        $onBehalf = $request->get('on_behalf', []);
-
-        if (!is_array($onBehalf)) {
-            return [];
-        }
-
-        $sanitized = [];
-
-        foreach ($onBehalf as $key => $value) {
-            if (is_scalar($value)) {
-                $sanitized[sanitize_text_field($key)] = sanitize_text_field($value);
-            }
-        }
-
-        return $sanitized;
+        return (new CustomerPortalService())->sanitizeOnBehalf($request->get('on_behalf', []));
     }
 }

@@ -11,11 +11,11 @@ class ComposerStaticInitcef8a62a26e2e43e6d3efc5a3d6e4d83
     );
 
     public static $prefixLengthsPsr4 = array (
-        'W' => 
+        'W' =>
         array (
             'WPFluent\\' => 9,
         ),
-        'F' => 
+        'F' =>
         array (
             'FluentSupport\\Framework\\' => 24,
             'FluentSupport\\App\\' => 18,
@@ -23,15 +23,15 @@ class ComposerStaticInitcef8a62a26e2e43e6d3efc5a3d6e4d83
     );
 
     public static $prefixDirsPsr4 = array (
-        'WPFluent\\' => 
+        'WPFluent\\' =>
         array (
             0 => __DIR__ . '/..' . '/wpfluent/framework/src/WPFluent',
         ),
-        'FluentSupport\\Framework\\' => 
+        'FluentSupport\\Framework\\' =>
         array (
             0 => __DIR__ . '/..' . '/wpfluent/framework/src/WPFluent',
         ),
-        'FluentSupport\\App\\' => 
+        'FluentSupport\\App\\' =>
         array (
             0 => __DIR__ . '/../..' . '/app',
         ),
@@ -141,10 +141,13 @@ class ComposerStaticInitcef8a62a26e2e43e6d3efc5a3d6e4d83
         'FluentSupport\\App\\Models\\Traits\\CustomerTrait' => __DIR__ . '/../..' . '/app/Models/Traits/CustomerTrait.php',
         'FluentSupport\\App\\Modules\\IntegrationSettingsModule' => __DIR__ . '/../..' . '/app/Modules/IntegrationSettingsModule.php',
         'FluentSupport\\App\\Modules\\MCP\\AbilitiesRegistrar' => __DIR__ . '/../..' . '/app/Modules/MCP/AbilitiesRegistrar.php',
+        'FluentSupport\\App\\Modules\\MCP\\Helpers\\HtmlToMarkdown' => __DIR__ . '/../..' . '/app/Modules/MCP/Helpers/HtmlToMarkdown.php',
         'FluentSupport\\App\\Modules\\MCP\\Helpers\\MCPHelper' => __DIR__ . '/../..' . '/app/Modules/MCP/Helpers/MCPHelper.php',
         'FluentSupport\\App\\Modules\\MCP\\MCPInit' => __DIR__ . '/../..' . '/app/Modules/MCP/MCPInit.php',
+        'FluentSupport\\App\\Modules\\MCP\\PromptsRegistrar' => __DIR__ . '/../..' . '/app/Modules/MCP/PromptsRegistrar.php',
         'FluentSupport\\App\\Modules\\MCP\\Resources\\ResourceProvider' => __DIR__ . '/../..' . '/app/Modules/MCP/Resources/ResourceProvider.php',
         'FluentSupport\\App\\Modules\\MCP\\Support\\AbilityGuard' => __DIR__ . '/../..' . '/app/Modules/MCP/Support/AbilityGuard.php',
+        'FluentSupport\\App\\Modules\\MCP\\Support\\AttachmentStager' => __DIR__ . '/../..' . '/app/Modules/MCP/Support/AttachmentStager.php',
         'FluentSupport\\App\\Modules\\MCP\\Support\\CustomerMetaEnricher' => __DIR__ . '/../..' . '/app/Modules/MCP/Support/CustomerMetaEnricher.php',
         'FluentSupport\\App\\Modules\\MCP\\Support\\PermissionGate' => __DIR__ . '/../..' . '/app/Modules/MCP/Support/PermissionGate.php',
         'FluentSupport\\App\\Modules\\MCP\\Support\\TicketAccessGuard' => __DIR__ . '/../..' . '/app/Modules/MCP/Support/TicketAccessGuard.php',
@@ -164,6 +167,7 @@ class ComposerStaticInitcef8a62a26e2e43e6d3efc5a3d6e4d83
         'FluentSupport\\App\\Services\\EmailClaimService' => __DIR__ . '/../..' . '/app/Services/EmailClaimService.php',
         'FluentSupport\\App\\Services\\EmailNotification\\Settings' => __DIR__ . '/../..' . '/app/Services/EmailNotification/Settings.php',
         'FluentSupport\\App\\Services\\Emogrifier' => __DIR__ . '/../..' . '/app/Services/Emogrifier.php',
+        'FluentSupport\\App\\Services\\FluentAuthBridge' => __DIR__ . '/../..' . '/app/Services/FluentAuthBridge.php',
         'FluentSupport\\App\\Services\\FluentBoardsService' => __DIR__ . '/../..' . '/app/Services/FluentBoardsService.php',
         'FluentSupport\\App\\Services\\FluentCRMServices' => __DIR__ . '/../..' . '/app/Services/FluentCRMServices.php',
         'FluentSupport\\App\\Services\\Helper' => __DIR__ . '/../..' . '/app/Services/Helper.php',

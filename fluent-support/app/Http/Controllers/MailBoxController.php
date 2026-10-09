@@ -3,6 +3,7 @@
 namespace FluentSupport\App\Http\Controllers;
 
 use FluentSupport\App\Models\MailBox;
+use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\MailerInbox\MailBoxService;
@@ -11,8 +12,7 @@ use FluentSupport\Framework\Http\Request\Request;
 class MailBoxController extends Controller
 {
     /**
-     * index method will return the list of business inbox
-     * @param Request $request
+     * @param MailBoxService $mailboxService
      * @return array
      */
     public function index(MailBoxService $mailboxService)
@@ -21,9 +21,8 @@ class MailBoxController extends Controller
     }
 
     /**
-     * get method will fetch and return information related to business box
-     * @param Request $request
-     * @param $id
+     * @param MailBox $mailBox
+     * @param int $id
      * @return mixed
      */
     public function get( MailBox $mailBox, $id )
@@ -36,7 +35,6 @@ class MailBoxController extends Controller
 
 
     /**
-     * Save method will create new business box
      * @param Request $request
      * @param MailBox $mailBox
      * @return array
@@ -59,7 +57,6 @@ class MailBoxController extends Controller
     }
 
     /**
-     * This `update` method will update existing information for a business by mailbox id
      * @param Request $request
      * @param MailBox $mailBox
      * @param int $id
@@ -89,7 +86,8 @@ class MailBoxController extends Controller
     }
 
     /**
-     * This `delete` method will delete a business from mailbox and replaced with alternative
+     * Tickets move to the mailbox given by fallback_id.
+     *
      * @param Request $request
      * @param MailBoxService $mailBoxService
      * @param int $id
@@ -109,7 +107,6 @@ class MailBoxController extends Controller
 
 
     /**
-     * This `moveTickets` method will move tickets from one mailbox to another
      * @param Request $request
      * @param MailBoxService $mailBoxService
      * @param int $id
@@ -120,6 +117,16 @@ class MailBoxController extends Controller
     {
         try {
             $data = $request->only(['ticket_ids', 'new_box_id', 'move_type']);
+
+            // Current-user mailbox access. Checked here rather than inside
+            // MailBoxService::moveTickets(), which is also called by Pro
+            // workflows and MCP on behalf of an automation/agent-tool call
+            // that isn't the logged-in browser session.
+            $restrictedForCurrentUser = array_map('intval', PermissionManager::getRestrictedMailboxIds());
+            if (in_array((int) $data['new_box_id'], $restrictedForCurrentUser, true)) {
+                return $this->sendError(__('You do not have access to the specified mailbox', 'fluent-support'));
+            }
+
             return $mailBoxService->moveTickets( $data, $id );
         } catch (\Exception $e) {
             return $this->sendError(Helper::getSafeErrorMessage($e));
@@ -127,10 +134,9 @@ class MailBoxController extends Controller
     }
 
     /**
-     * This `getEmailSettings` method will get and return the mailbox email settings
      * @param Request $request
      * @param Settings $settings
-     * @param $id
+     * @param int $id
      * @return array
      */
     public function getEmailSettings(Request $request, Settings $settings, $id)
@@ -144,9 +150,8 @@ class MailBoxController extends Controller
     }
 
     /**
-     * This `getEmailsSetups` method will return email settings for a business box by box id
      * @param MailBoxService $mailBoxService
-     * @param $id
+     * @param int $id
      * @return array
      */
     public function getEmailsSetups( MailBoxService $mailBoxService, $id )
@@ -155,10 +160,9 @@ class MailBoxController extends Controller
     }
 
     /**
-     * This `saveEmailSettings` method will save the email settings for a business box using box id
      * @param Request $request
-     * @param Settings $settings
-     * @param $id
+     * @param MailBoxService $mailBoxService
+     * @param int $id
      * @return array
      * @throws \FluentSupport\Framework\Validator\ValidationException
      */
@@ -186,9 +190,8 @@ class MailBoxController extends Controller
     }
 
     /**
-     * This `setAsDefault` method will set a business box as default
      * @param MailBoxService $mailBoxService
-     * @param $id
+     * @param int $id
      * @return array
      */
     public function setAsDefault( MailBoxService $mailBoxService, $id )
@@ -197,9 +200,8 @@ class MailBoxController extends Controller
     }
 
     /**
-     * This `getTickets` method will return the list of tickets for a business box
      * @param Request $request
-     * @param MailBox $mailBox
+     * @param MailBoxService $mailBoxService
      * @param int $id
      * @return array
      */
@@ -219,8 +221,6 @@ class MailBoxController extends Controller
     }
 
     /**
-     * Sanitize mailbox data array
-     *
      * @param mixed $data
      * @return array
      */
@@ -239,10 +239,9 @@ class MailBoxController extends Controller
             'is_default'   => isset($data['is_default']) ? sanitize_text_field($data['is_default']) : 'no',
         ];
 
-        // Handle nested settings array
         if (isset($data['settings']) && is_array($data['settings'])) {
             $sanitized['settings'] = map_deep($data['settings'], 'sanitize_text_field');
-            // Preserve email in settings
+            // Re-sanitize as an email, not plain text.
             if (isset($data['settings']['admin_email_address'])) {
                 $sanitized['settings']['admin_email_address'] = sanitize_email($data['settings']['admin_email_address']);
             }

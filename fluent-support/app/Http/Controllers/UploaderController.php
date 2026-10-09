@@ -5,6 +5,7 @@ namespace FluentSupport\App\Http\Controllers;
 use FluentSupport\App\Models\Attachment;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Modules\PermissionManager;
+use FluentSupport\App\Services\CustomerPortalService;
 use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Http\Request\Request;
@@ -18,6 +19,13 @@ use FluentSupport\App\Services\Includes\UploadService;
  */
 class UploaderController extends Controller
 {
+    /**
+     * Uploads sent with on_behalf belong to that customer, and their ticket_id is the
+     * public ticket number. Remote portals check for this constant to know which
+     * ticket reference to send. Don't remove it.
+     */
+    const ON_BEHALF_UPLOADS = true;
+
     /**
      * uploadTicketFiles method will upload all the attached file in a ticket
      * @param Request $request
@@ -39,8 +47,20 @@ class UploaderController extends Controller
             return $partsError;
         }
 
-        $ticketId = $this->resolveTicketId($request);
-        $person = $this->resolvePerson($ticketId, $request);
+        $onBehalf = (new CustomerPortalService())->sanitizeOnBehalf($request->get('on_behalf', []));
+
+        if ($onBehalf) {
+            try {
+                list($ticketId, $person) = $this->resolveOnBehalfUploader($onBehalf, $request);
+            } catch (\Exception $e) {
+                return $this->sendError([
+                    'message' => Helper::getSafeErrorMessage($e),
+                ]);
+            }
+        } else {
+            $ticketId = $this->resolveTicketId($request);
+            $person = $this->resolvePerson($ticketId, $request);
+        }
 
         if ($permissionError = $this->checkPermissionToUploadFile($person)) {
             return $permissionError;
@@ -173,6 +193,40 @@ class UploaderController extends Controller
         $ticket = Ticket::wherePublicIdentifier($ticketId)->first();
 
         return $ticket ? $ticket->id : null;
+    }
+
+    /**
+     * A remote portal (PortalPolicy has allowed on_behalf) uploads as the customer it
+     * acts for, so the file belongs to that customer and counts toward their quota only.
+     * ticket_id is the public ticket number, as on every other portal endpoint.
+     *
+     * @return array [ticket id or null, customer]
+     * @throws \Exception
+     */
+    private function resolveOnBehalfUploader($onBehalf, Request $request)
+    {
+        $portalService = new CustomerPortalService();
+        $identifier = $request->getSafe('ticket_id', 'intval');
+
+        if (!$identifier) {
+            return [null, $portalService->resolveCustomer($onBehalf, $request->getIp(), true)];
+        }
+
+        $ticket = Ticket::wherePublicIdentifier($identifier)->first();
+
+        if (!$ticket) {
+            throw new \Exception(esc_html__('Sorry, You do not have permission to this support ticket', 'fluent-support'));
+        }
+
+        // getCustomer() also holds an agent to their own mailbox and ticket access.
+        $customer = $portalService->getCustomer([
+            'on_behalf' => $onBehalf,
+            'user_ip'   => $request->getIp(),
+        ], $ticket);
+
+        $portalService->checkCustomerTicketAccess($customer, $ticket, 'response');
+
+        return [$ticket->id, $customer];
     }
 
     private function resolvePerson($ticketId, Request $request)

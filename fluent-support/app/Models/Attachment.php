@@ -42,9 +42,8 @@ class Attachment extends Model
     }
 
     /**
-     * Delete a collection of attachments — physical files first, then DB records.
-     * Handles local files and fires the remote-driver hook for cloud-stored files.
-     * Optionally removes the ticket upload directory after files are purged.
+     * Delete the stored files for these attachments (local, or via the remote
+     * driver hook). DB rows are left to the caller.
      *
      * @param \FluentSupport\Framework\Database\Orm\Collection|array $attachments
      * @param int|null $ticketId  When provided, removes the ticket_{id} upload directory.
@@ -83,14 +82,67 @@ class Attachment extends Model
     }
 
     /**
-     * Accessor to get dynamic full_name attribute
+     * Signed download URL.
+     *
      * @return string
      */
     public function getSecureUrlAttribute()
     {
+        return $this->signedUrl(self::signedUrlExpiry());
+    }
+
+    /**
+     * Download URL valid until $expires.
+     *
+     * @param int $expires Unix timestamp.
+     * @return string
+     */
+    public function signedUrl($expires)
+    {
         return add_query_arg([
             'fst_file'    => $this->file_hash,
-            'secure_sign' => hash_hmac('sha256', $this->id . '|' . gmdate('YmdH'), wp_salt('secure_auth'))
+            'expires'     => (int) $expires,
+            'secure_sign' => self::signature($this->id, (int) $expires)
         ], site_url('/index.php'));
+    }
+
+    /**
+     * Expiry for a newly signed URL. Rounded to a TTL boundary so the URL stays
+     * the same for a while (browser caching), and always at least one TTL ahead.
+     * A URL signed just before a boundary used to die within seconds.
+     *
+     * @return int Unix timestamp.
+     */
+    public static function signedUrlExpiry()
+    {
+        $ttl = max(MINUTE_IN_SECONDS * 5, (int) apply_filters('fluent_support/attachment_signed_url_ttl', HOUR_IN_SECONDS));
+
+        return (intdiv(time(), $ttl) + 2) * $ttl;
+    }
+
+    /**
+     * Signature for an expiring URL. The 'v2|' prefix keeps it apart from legacy
+     * signatures: those signed "id|YmdH", and without the prefix an old hourly
+     * signature would pass as one that expires in 2034 (2026100614 read as a timestamp).
+     *
+     * @param int $attachmentId
+     * @param int $expires Unix timestamp.
+     * @return string
+     */
+    public static function signature($attachmentId, $expires)
+    {
+        return hash_hmac('sha256', 'v2|' . $attachmentId . '|' . (int) $expires, wp_salt('secure_auth'));
+    }
+
+    /**
+     * Signature of a pre-2.4.1 URL, valid for one UTC hour.
+     *
+     * @param int $attachmentId
+     * @param string $hourWindow gmdate('YmdH')
+     * @return string
+     */
+    public static function legacySignature($attachmentId, $hourWindow)
+    {
+        return hash_hmac('sha256', $attachmentId . '|' . $hourWindow, wp_salt('secure_auth'));
     }
 }

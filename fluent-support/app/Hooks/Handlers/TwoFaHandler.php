@@ -10,16 +10,14 @@ use FluentSupport\Framework\Support\Arr;
 class TwoFaHandler
 {
     /**
-     * How long an issued 2FA code stays valid, in seconds. Kept as a single
-     * constant so the "valid_till" value, the email copy, and the expiry
-     * check in verify2FaEmailCode() can never drift apart again.
+     * Shared by valid_till, the email copy and the expiry check in verify2FaEmailCode().
      */
     const CODE_TTL_SECONDS = 10 * MINUTE_IN_SECONDS;
 
     public function maybe2FaRedirect($user = null)
     {
-        // IP bucket is a generous volumetric backstop (shared office/NAT IPs can have
-        // many unrelated accounts logging in); the account bucket is the primary throttle.
+        // The account bucket is the main throttle. The IP bucket is looser because
+        // offices and NATs share IPs.
         $ipKey = 'fs_2fa_send_ip_' . wp_hash(Helper::getIp());
         $accountKey = 'fs_2fa_send_act_' . wp_hash($user->ID);
 
@@ -35,8 +33,7 @@ class TwoFaHandler
         $return = $this->sendAndGet2FaConfirmFormUrl($user, 'both');
 
         if (!$return) {
-            // Fail closed: if the OTP couldn't be issued/persisted, do not let the
-            // caller fall through to a normal (non-2FA) login with the already-verified password.
+            // Fail closed so the caller can't fall through to a password-only login.
             wp_send_json([
                 'message' => __('Unable to send verification code. Please try again later.', 'fluent-support')
             ], 500);
@@ -67,7 +64,7 @@ class TwoFaHandler
             'login_hash' => $hash,
             'user_id' => $user->ID,
             'status' => 'issued',
-            'ip_address' => isset($_SERVER['HTTP_USER_AGENT']) ? sanitize_text_field(wp_unslash($_SERVER['HTTP_USER_AGENT'])) : '',
+            'ip_address' => Helper::getIp(),
             'use_type' => 'email_2_fa',
             'user_email' => $user->user_email,
             'two_fa_code_hash' => wp_hash_password($twoFaCode),
@@ -77,8 +74,7 @@ class TwoFaHandler
             'used_count' => 0
         );
 
-        // Only one outstanding 2FA challenge per account: invalidate any previous
-        // issued codes before minting a new one, instead of letting them pile up.
+        // One outstanding challenge per account.
         Meta::where('object_type', 'fs_2fa')
             ->where('object_id', $user->ID)
             ->delete();
@@ -126,7 +122,7 @@ class TwoFaHandler
             ], 429);
         }
 
-        $logHashMeta = Meta::where('key', $hash)->first();
+        $logHashMeta = Meta::where('object_type', 'fs_2fa')->where('key', $hash)->first();
 
         if (!$logHashMeta) {
             wp_send_json([
@@ -149,11 +145,8 @@ class TwoFaHandler
             ], 429);
         }
 
-        // created_at is a current_time('mysql') string (gmdate() on a current_time('timestamp')
-        // basis, always UTC-equivalent since WP resets the runtime timezone to UTC on every
-        // request), so it must be parsed back as UTC here - otherwise strtotime() would silently
-        // reinterpret it under whatever timezone a plugin/theme may have switched to via
-        // date_default_timezone_set() without restoring it, causing false expiry (or non-expiry)
+        // created_at and current_time('timestamp') share WP's site-offset clock. Parse it as
+        // UTC so a plugin changing PHP's default timezone can't shift the expiry.
         $createdAt = $logHash['created_at'] ?? '';
         if (($createdAt && strtotime($createdAt . ' UTC') < current_time('timestamp') - self::CODE_TTL_SECONDS) || ($logHash['used_count'] ?? 0) > 5 || ($logHash['status'] ?? '') != 'issued') {
             wp_send_json([
@@ -165,9 +158,8 @@ class TwoFaHandler
 
             $logHash['used_count'] += 1;
 
-            // Atomic conditional update: only applies if the row hasn't changed since we read it,
-            // preventing concurrent requests from racing past the attempt limit.
-            Meta::where('key', $hash)->where('value', $logHashMeta->value)->update([
+            // Compare-and-set on the old value so concurrent guesses can't race past the attempt limit.
+            Meta::where('object_type', 'fs_2fa')->where('key', $hash)->where('value', $logHashMeta->value)->update([
                 'value' => maybe_serialize($logHash)
             ]);
 
@@ -175,10 +167,9 @@ class TwoFaHandler
                 'message' => __('Invalid verification code', 'fluent-support')
             ], 423);
         }
-        // Consume the code atomically before logging in: only one concurrent request
-        // can win this update, so only one can ever log in with this code.
+        // Compare-and-set consume, so only one concurrent request can log in with this code.
         $logHash['status'] = 'used';
-        $consumed = Meta::where('key', $hash)->where('value', $logHashMeta->value)->update([
+        $consumed = Meta::where('object_type', 'fs_2fa')->where('key', $hash)->where('value', $logHashMeta->value)->update([
             'value' => maybe_serialize($logHash)
         ]);
 
@@ -188,9 +179,12 @@ class TwoFaHandler
             ], 423);
         }
 
-        $user = get_user_by('email', $logHash['user_email']);
+        // Log in the account the code was issued to, and only while it still owns the
+        // email the code went to. An email lookup alone would follow the address to
+        // whichever account holds it now.
+        $user = get_user_by('ID', (int) ($logHash['user_id'] ?? 0));
 
-        if (!$user) {
+        if (!$user || strcasecmp((string) $user->user_email, (string) ($logHash['user_email'] ?? '')) !== 0) {
             wp_send_json([
                 'message' => __('Your provided code or url is not valid', 'fluent-support')
             ], 423);

@@ -11,15 +11,33 @@ use FluentSupport\Framework\Foundation\Policy;
 class PortalPolicy extends Policy
 {
     /**
-     * Check user permission for any method
-     * @param \FluentSupport\Framework\Request\Request $request
+     * Whether the current user may act on_behalf of a customer. See verifyRequest().
+     *
+     * @return bool
+     */
+    public static function canActOnBehalf()
+    {
+        return current_user_can('manage_options') || (
+            PermissionManager::userCan('fst_sensitive_data')
+            && PermissionManager::userCan('fst_manage_other_tickets')
+            && PermissionManager::userCan('fst_manage_settings')
+            && Helper::getAgentByUserId()
+        );
+    }
+
+    /**
+     * @param \FluentSupport\Framework\Http\Request\Request $request
      * @return Boolean
      */
     public function verifyRequest(Request $request)
     {
+        // on_behalf lets a remote API client act as a customer: a site admin (who need not
+        // be an agent), or a senior agent who manages customers, all tickets and settings. An agent is
+        // still held to their own ticket access in CustomerPortalService::getCustomer().
+        // The agent record is required because mailbox restrictions live on it; leftover
+        // permission meta without one would otherwise carry no restrictions at all.
         if ($request->get('on_behalf')) {
-            return PermissionManager::userCan('fst_sensitive_data')
-                && PermissionManager::userCan('fst_manage_other_tickets');
+            return self::canActOnBehalf();
         }
 
         $hasAccess = !!get_current_user_id();
@@ -43,7 +61,7 @@ class PortalPolicy extends Policy
     }
 
     /**
-     * @param \FluentSupport\Framework\Request\Request $request
+     * @param \FluentSupport\Framework\Http\Request\Request $request
      * @return Boolean
      */
     public function getTicket(Request $request)
@@ -75,6 +93,12 @@ class PortalPolicy extends Policy
      */
     public function uploadTicketFiles(Request $request)
     {
+        // An on_behalf upload can create or update a customer, so it needs the same
+        // rights as every other on_behalf portal call, not just upload rights.
+        if ($request->get('on_behalf')) {
+            return self::canActOnBehalf();
+        }
+
         if (Helper::getCurrentAgent()) {
             return PermissionManager::canManageTickets()
                 || PermissionManager::userCan([
@@ -97,7 +121,7 @@ class PortalPolicy extends Policy
     }
 
     /**
-     * @param \FluentSupport\Framework\Request\Request $request
+     * @param \FluentSupport\Framework\Http\Request\Request $request
      * @return Boolean
      */
     protected function maybePublicSignedRequest($request)
@@ -110,6 +134,12 @@ class PortalPolicy extends Policy
             return !!Ticket::where('hash', $ticketHash)
                 ->wherePublicIdentifier($ticketId)
                 ->first();
+        }
+
+        // With signed links off, a hash only comes from a remote portal relaying an
+        // anonymous visitor. Falling through would make them the API user's customer.
+        if ($ticketHash && !$request->get('on_behalf') && self::canActOnBehalf()) {
+            return false;
         }
 
         return $this->verifyRequest($request);

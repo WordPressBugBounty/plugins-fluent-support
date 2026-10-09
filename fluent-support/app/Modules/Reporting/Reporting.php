@@ -6,7 +6,6 @@ use FluentSupport\App\Models\Agent;
 use FluentSupport\App\Models\AgentGroup;
 use FluentSupport\App\Models\Conversation;
 use FluentSupport\App\Models\MailBox;
-use FluentSupport\App\Models\Meta;
 use FluentSupport\App\Models\Person;
 use FluentSupport\App\Models\Product;
 use FluentSupport\App\Models\TagPivot;
@@ -19,45 +18,39 @@ use FluentSupport\Framework\Support\Arr;
 use FluentSupport\Framework\Support\DateTime;
 
 /**
- * Reporting class is responsible for getting data related to report
- * @package FluentSupport\App\Modules\Reporting
- *
- * @version 1.0.0
+ * Ticket, response and agent reports, scoped to the current agent's mailboxes.
  */
 class Reporting
 {
     use ReportingHelperTrait;
 
     /**
-     * getTicketsGrowth will generate tickets statistics and return
-     * @param false $from
-     * @param false $to
+     * New tickets per period.
+     *
+     * @param string|false $from
+     * @param string|false $to
      * @param array $filters
      * @return array
      */
     public function getTicketsGrowth($from = false, $to = false, $filters = [])
     {
-        //Generate report period
         $period = $this->makeDatePeriod(
-            $from = $this->makeFromDate($from),//Date from
-            $to = $this->makeToDate($to),//Date to
-            $frequency = $this->getFrequency($from, $to)// frequency P1D, P1W, P1M
+            $from = $this->makeFromDate($from),
+            $to = $this->makeToDate($to),
+            $frequency = $this->getFrequency($from, $to)
         );
 
-        //Get group by and order by i.e date,week, month
         list($groupBy, $orderBy) = $this->getGroupAndOrder($frequency);
 
-        //get all tickets statistics within the date range
         $query = $this->db()->table('fs_tickets')
             ->select($this->prepareSelect($frequency))
             ->whereBetween('created_at', $this->prepareBetween($frequency, $from, $to))
             ->groupBy($groupBy)
             ->oldest($orderBy);
 
-        // Bound first: a caller-supplied mailbox_id below is not proof of access.
+        // Scope first. A mailbox_id filter below is not proof of access.
         (new AgentTicketAccess())->applyMailboxRestrictionScope($query);
 
-        //If filter by product or agent or status selected
         if ($filters) {
             if (!empty($filters['statuses'])) {
                 $query->whereIn('status', $filters['statuses']);
@@ -86,25 +79,25 @@ class Reporting
     }
 
     /**
-     * getTicketResolveGrowth method will get the statistics for resolved/closed tickets
-     * @param false $from
-     * @param false $to
+     * Closed tickets per period, by resolved_at.
+     *
+     * @param string|false $from
+     * @param string|false $to
      * @param array $filters
      * @return array
      */
     public function getTicketResolveGrowth($from = false, $to = false, $filters = [], $type = '')
     {
         $period = $this->makeDatePeriod(
-            $from = $this->makeFromDate($from),//Date from
-            $to = $this->makeToDate($to),//date to
-            $frequency = $this->getFrequency($from, $to)// frequency P1D, P1W, P1M
+            $from = $this->makeFromDate($from),
+            $to = $this->makeToDate($to),
+            $frequency = $this->getFrequency($from, $to)
         );
 
-        list($groupBy, $orderBy) = $this->getGroupAndOrder($frequency);//Get group by and order by i.e date,week, month
+        list($groupBy, $orderBy) = $this->getGroupAndOrder($frequency);
 
         $filterColumn = (!empty($type)) ? $type.'_id' : 'id';
 
-        //get the closed ticket statistics within the date range
         $query = $this->db()->table('fs_tickets')
             ->select($this->prepareSelect($frequency, 'resolved_at'))
             ->whereBetween('resolved_at', $this->prepareBetween($frequency, $from, $to))
@@ -115,7 +108,6 @@ class Reporting
 
         (new AgentTicketAccess())->applyMailboxRestrictionScope($query);
 
-        //If filter by product or agent is selected
         if ($filters) {
             if (!empty($filters['product_id'])) {
                 $query->where('product_id', $filters['product_id']);
@@ -140,9 +132,10 @@ class Reporting
     }
 
     /**
-     * getResponseGrowth method will generate the statistics for response
-     * @param false $from
-     * @param false $to
+     * Responses per period.
+     *
+     * @param string|false $from
+     * @param string|false $to
      * @param array $filters
      * @return array
      */
@@ -238,10 +231,11 @@ class Reporting
     }
 
     /**
-     * agentSummary method will prepare ticket summary with responses by agent
-     * @param false $from
-     * @param false $to
-     * @param false $agent
+     * Per-agent ticket and response counts for a date range (default today).
+     *
+     * @param string|false $from
+     * @param string|false $to
+     * @param string|false $agent Comma-separated agent ids.
      * @return mixed
      */
     public function agentSummary($from = false, $to = false, $agent = false)
@@ -260,7 +254,6 @@ class Reporting
 
         $access = new AgentTicketAccess();
 
-        //Get tickets statistics that are closed
         $resolves = $this->db()->table('fs_tickets')
             ->select([
                 $this->db()->raw('COUNT(id) AS count'),
@@ -274,7 +267,7 @@ class Reporting
 
         $reports = $this->pushReportData('closed', $resolves, $reports, 'agent_id');
 
-        //get statistics for all except closed ticket
+        // Open tickets aren't limited to the date range
         $openTickets = $this->db()->table('fs_tickets')
             ->select([
                 $this->db()->raw('COUNT(id) AS count'),
@@ -286,7 +279,6 @@ class Reporting
         $openTickets = $access->applyMailboxRestrictionScope($openTickets)->get();
 
         $reports = $this->pushReportData('opens', $openTickets, $reports, 'agent_id');
-        //Get response by agent
         $responses = $access->applyMailboxRestrictionScopeViaTicket(
             Conversation::select([
                 $this->db()->raw('COUNT(id) AS count'),
@@ -300,7 +292,6 @@ class Reporting
         )->get();
 
         $reports = $this->pushReportData('responses', $responses, $reports, 'agent_id');
-        //Get interactions/responses by individual agents
         foreach ($this->interactionCountsByAgent($from, $to, $access) as $row) {
             if (isset($reports[$row->agent_id])) {
                 $reports[$row->agent_id]['interactions'] = (int) $row->count;
@@ -313,50 +304,37 @@ class Reporting
             $agentIds = array_map('intval', explode(',', $agent));
         }
 
-        // get agent feedback statistics
         $agentFeedbackRatingEnabled = Helper::getBusinessSettings('agent_feedback_rating') === 'yes';
         if (defined('FLUENTSUPPORTPRO_PLUGIN_VERSION') && $agentFeedbackRatingEnabled) {
-            $agentConversations = $access->applyMailboxRestrictionScopeViaTicket(
-                Conversation::select([
-                    $this->db()->raw('person_id as agent_id'),
-                    $this->db()->raw('GROUP_CONCAT(id) as conversation_ids')
+            global $wpdb;
+            $prefix = $wpdb->prefix;
+
+            // One grouped join, not GROUP_CONCAT of response ids, which
+            // truncates at group_concat_max_len (1024 bytes) for busy agents.
+            $feedbackRows = $this->db()->table('fs_conversations')
+                ->join('fs_meta', 'fs_meta.object_id', '=', 'fs_conversations.id')
+                ->join('fs_tickets', 'fs_tickets.id', '=', 'fs_conversations.ticket_id')
+                ->select([
+                    $this->db()->raw($prefix . 'fs_conversations.person_id AS agent_id'),
+                    $this->db()->raw("SUM(CASE WHEN {$prefix}fs_meta.value = 'like' THEN 1 ELSE 0 END) AS likes"),
+                    $this->db()->raw("SUM(CASE WHEN {$prefix}fs_meta.value = 'dislike' THEN 1 ELSE 0 END) AS dislikes"),
                 ])
-                    ->whereIn('person_id', $agentIds)
-                    ->whereIn('person_id', Agent::getAgentIds())
-                    ->where('conversation_type', 'response')
-                    ->groupBy('agent_id')
-            )->get();
+                ->where('fs_meta.object_type', 'conversation_meta')
+                ->where('fs_meta.key', 'agent_feedback_ratings')
+                ->whereBetween('fs_meta.created_at', [$from, $to])
+                ->where('fs_conversations.conversation_type', 'response')
+                ->whereIn('fs_conversations.person_id', $agentIds)
+                ->whereIn('fs_conversations.person_id', Agent::getAgentIds())
+                ->groupBy('fs_conversations.person_id');
 
-            foreach ($agentConversations as $conversation) {
-                $conversationIds = array_map('intval', explode(',', $conversation->conversation_ids));
-
-                $feedbackMeta = Meta::whereIn('object_id', $conversationIds)
-                    ->where('key', 'agent_feedback_ratings')
-                    ->whereBetween('created_at', [$from, $to])
-                    ->get();
-
-                $likeCount = 0;
-                $dislikeCount = 0;
-
-                foreach ($feedbackMeta as $feedback) {
-                    $feedbackStatus = $feedback->value;
-
-                    if ($feedbackStatus === 'like') {
-                        $likeCount++;
-                    } elseif ($feedbackStatus === 'dislike') {
-                        $dislikeCount++;
-                    }
-                }
-
-                $agentId = $conversation->agent_id;
-                $reports[$agentId]['likes'] = $likeCount;
-                $reports[$agentId]['dislikes'] = $dislikeCount;
+            foreach ($access->applyMailboxRestrictionScope($feedbackRows)->get() as $row) {
+                $reports[$row->agent_id]['likes'] = (int) $row->likes;
+                $reports[$row->agent_id]['dislikes'] = (int) $row->dislikes;
             }
         }
 
-        // Without an explicit agent filter, report on every agent — $reports
-        // only holds the ones with activity in the range, so restricting to its
-        // keys would silently drop agents who simply had a quiet period.
+        // Without an agent filter, list every agent, including those with no
+        // activity in the range.
         $agentsQuery = Agent::select(['id', 'first_name', 'last_name', 'email']);
 
         if ($agent) {
@@ -376,8 +354,7 @@ class Reporting
         $additionalFields = defined('FLUENTSUPPORTPRO_PLUGIN_VERSION') && $agentFeedbackRatingEnabled ? ['likes' => 0, 'dislikes' => 0] : [];
         $reportFields = $reportFields + $additionalFields;
 
-        // One grouped query instead of one per agent — this summary lists every
-        // agent, so a per-agent call scales with the whole agent table.
+        // One grouped query for all agents instead of one per agent.
         $waitStats = $this->getWaitStatsByAgents($agents->pluck('id')->toArray());
         $emptyActiveStat = ['average_waiting' => 0, 'max_waiting' => 0, 'waiting_tickets' => 0];
 
@@ -420,7 +397,6 @@ class Reporting
                          ->where('status', 'closed')
                          ->whereBetween('resolved_at', [$from, $to]);
 
-        // Aggregates count tickets too, so the same mailbox boundary applies.
         $resolves = $access->applyMailboxRestrictionScope($resolves)->get();
 
         $reports = $this->pushReportData('closed', $resolves, $reports, $groupByField);
@@ -451,12 +427,8 @@ class Reporting
 
         $reports = $this->pushReportData('responses', $responses, $reports, $groupByField);
 
-        // Interactions = how many distinct tickets were replied to in the range.
-        // This used to GROUP_CONCAT every ticket id per group and feed them back
-        // in a whereIn, one query per group. group_concat_max_len is 1024 bytes
-        // by default, so any group past ~170 tickets had its id list silently
-        // truncated and the count came out far too low. One grouped
-        // COUNT(DISTINCT) has no such limit and drops the per-group queries.
+        // Interactions = distinct tickets replied to in the range. Use COUNT(DISTINCT),
+        // not GROUP_CONCAT, which truncates at group_concat_max_len (1024 bytes).
         $interactions = $this->db()->table('fs_conversations')
             ->join('fs_tickets', 'fs_tickets.id', '=', 'fs_conversations.ticket_id')
             ->select([
@@ -508,9 +480,8 @@ class Reporting
     }
 
     /**
-     * agentGroupSummary method will prepare ticket summary aggregated by agent group
-     * @param false $from
-     * @param false $to
+     * @param string|false $from
+     * @param string|false $to
      * @return mixed
      */
     public function agentGroupSummary($from = false, $to = false)
@@ -526,7 +497,7 @@ class Reporting
         $from .= ' 00:00:00';
         $to .= ' 23:59:59';
 
-        // Get per-agent stats using the same queries as agentSummary
+        // Same per-agent queries as agentSummary()
         $reports = [];
 
         $access = new AgentTicketAccess();
@@ -575,13 +546,11 @@ class Reporting
             }
         }
 
-        // Get group -> agent_id mappings
         $groupAgentMap = TagPivot::where('source_type', 'agent_group')
             ->select(['tag_id', 'source_id'])
             ->get()
             ->groupBy('tag_id');
 
-        // Get all agent groups
         $groups = AgentGroup::select(['id', 'title'])->get();
 
         $defaultStats = [
@@ -617,7 +586,8 @@ class Reporting
     }
 
     /**
-     * pushReportData method will format the ticket summary report
+     * Merge grouped counts into $reports[groupKey][$type].
+     *
      * @param $type
      * @param $tickets
      * @param $reports
@@ -644,14 +614,13 @@ class Reporting
     }
 
     /**
-     * getActiveStats method will return the statistics for active tickets
-     * This method will get the list of open tickets calculate the wait times and return results
+     * Wait-time stats for open tickets awaiting an agent reply.
+     *
      * @param int|null $productId Narrow to one product's tickets
      * @return array|false
      */
     public function getActiveStats($productId = null)
     {
-        // We will calculate the wait times for open waiting tickets
         $query = (new AgentTicketAccess())->applyMailboxRestrictionScope(
             Ticket::waitingOnly()
         )
@@ -694,8 +663,8 @@ class Reporting
     }
 
     /**
-     * getActiveStatByAgent method will return the statistics of active tickets for an agent
-     * This method will get  agent id as parameter, fetch the list of open tickets by agent id, calculate the wait times and return results
+     * Same as getActiveStats() for one agent's tickets.
+     *
      * @param $agentId
      * @return array|false
      */
@@ -720,8 +689,8 @@ class Reporting
     }
 
     /**
-     * getWaitStatsByAgents is the batched form of getActiveStatByAgent's aggregate, keyed by agent id
-     * Agents with no waiting tickets get no row, so callers supply the zeroed default
+     * Batched getActiveStatByAgent() aggregate, keyed by agent id. Agents with
+     * no waiting tickets have no row.
      * @param array $agentIds
      * @return \FluentSupport\Framework\Database\Orm\Collection|array
      */
@@ -747,7 +716,7 @@ class Reporting
     }
 
     /**
-     * formatActiveStat converts a waiting-ticket aggregate row into the display shape
+     * Format a wait-time aggregate row for display.
      * @param $waitStat
      * @return array
      */
@@ -815,9 +784,7 @@ class Reporting
                 . "(mailbox_id NOT IN ({$restrictedList}) OR mailbox_id IS NULL)";
         }
 
-        // SQL query to count tickets by day of week and hour within the specified date range.
-        // $wpdb->prefix is WordPress-internal; $whereClause is built from hardcoded literals
-        // only — user-supplied date values are bound via %s placeholders in prepare() below.
+        // $whereClause holds only literals and int ids. Dates are bound in prepare() below.
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $query = "SELECT DAYNAME(created_at) AS weekday, HOUR(created_at) AS hour, COUNT(*) AS count
         FROM {$wpdb->prefix}fs_tickets
@@ -825,20 +792,16 @@ class Reporting
         GROUP BY DAYNAME(created_at), HOUR(created_at)
         ORDER BY FIELD(DAYNAME(created_at), 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'), HOUR(created_at)";
 
-        // Execute the query — prepared when date params are present, plain otherwise.
         // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter -- $query structure is hardcoded; values are bound via $wpdb->prepare() when $queryParams is non-empty.
         $results = $queryParams
             ? $wpdb->get_results($wpdb->prepare($query, $queryParams)) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
             : $wpdb->get_results($query); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 
         $fillData = array_fill(0, 24, 0);
-        // add :00 on the suffix
         $fillData = array_combine(array_map(function ($hour) {
             return sprintf('%1d:00', $hour);
         }, array_keys($fillData)), $fillData);
 
-        // Prepare the report
-        // Prepare the report
         $report = [
             'Mon' => $fillData,
             'Tue' => $fillData,
@@ -880,7 +843,7 @@ class Reporting
             $queryParams[] = intval($agentId);
         }
 
-        // As getTicketStats(), but reaching the mailbox and product through the parent ticket.
+        // Mailbox and product scoping go through the parent ticket.
         $ticketConditions = [];
         $restrictedMailboxIds = PermissionManager::getRestrictedMailboxIds();
 
@@ -899,7 +862,7 @@ class Reporting
                 . " WHERE t.id = c.ticket_id AND " . implode(' AND ', $ticketConditions) . ')';
         }
 
-        // SQL query to count customer responses by day of week and hour within the specified date range
+        // Responses by weekday and hour, for agents or customers per $reportType
         $query = $wpdb->prepare(
             "SELECT DAYNAME(c.created_at) AS weekday, HOUR(c.created_at) AS hour, COUNT(*) AS count
             FROM {$wpdb->prefix}fs_conversations AS c
@@ -911,17 +874,14 @@ class Reporting
             $queryParams
         );
 
-        // Execute the query
         // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.PreparedSQL.NotPrepared -- $query is the output of $wpdb->prepare() above; checker incorrectly traces back through the prepared parameters.
         $results = $wpdb->get_results($query);
 
         $fillData = array_fill(0, 24, 0);
-        // add :00 on the suffix
         $fillData = array_combine(array_map(function ($hour) {
             return sprintf('%1d:00', $hour);
         }, array_keys($fillData)), $fillData);
 
-        // Prepare the report
         $report = [
             'Mon' => $fillData,
             'Tue' => $fillData,

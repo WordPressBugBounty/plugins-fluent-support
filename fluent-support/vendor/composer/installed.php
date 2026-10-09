@@ -9,7 +9,7 @@
         'aliases' => array(
             0 => '1.0.x-dev',
         ),
-        'dev' => true,
+        'dev' => false,
     ),
     'versions' => array(
         'woocommerce/action-scheduler' => array(

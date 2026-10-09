@@ -6,17 +6,13 @@ use FluentSupport\App\Modules\IntegrationSettingsModule;
 use FluentSupport\Framework\Http\Request\Request;
 
 /**
- *  SlackController class is responsible for getting and save Slack settings
- * @package FluentSupport\App\Http\Controllers
- *
- * @version 1.0.0
+ * Slack integration settings.
  */
 class SlackController extends Controller
 {
     /**
-     * getSettings method will generate data for Slack settings
      * @param Request $request
-     * @return false
+     * @return array|false
      */
     public function getSettings(Request $request)
     {
@@ -26,7 +22,6 @@ class SlackController extends Controller
     }
 
     /**
-     * saveSettings method will save settings data for Slack
      * @param Request $request
      * @return array
      */

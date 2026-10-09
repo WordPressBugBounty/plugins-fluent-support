@@ -536,27 +536,27 @@ class FluentBotHelper
     {
         $presets = [
             [
-                'label' => 'Improve Writing',
+                'label' => __('Improve Writing', 'fluent-support'),
                 'text' => 'shorten',
                 'description' => 'Use AI to refine the text by removing unnecessary words and making it more concise while retaining the original meaning and key information.'
             ],
             [
-                'label' => 'Fix Spelling & Grammar',
+                'label' => __('Fix Spelling & Grammar', 'fluent-support'),
                 'text' => 'lengthen',
                 'description' => 'Apply AI to correct any spelling and grammatical errors in the text, ensuring it is free of mistakes and reads professionally.'
             ],
             [
-                'label' => 'Make Shorter',
+                'label' => __('Make Shorter', 'fluent-support'),
                 'text' => 'friendly',
                 'description' => 'AI will modify the text to make it shorter and more casual, making it suitable for informal or friendly communication.'
             ],
             [
-                'label' => 'Make Longer',
+                'label' => __('Make Longer', 'fluent-support'),
                 'text' => 'professional',
                 'description' => 'Enhance the text by adding more details and using refined language to make it more formal and detailed, appropriate for professional settings.'
             ],
             [
-                'label' => 'Simplify Language',
+                'label' => __('Simplify Language', 'fluent-support'),
                 'text' => 'simplify',
                 'description' => 'Utilize AI to simplify complex phrases and terminology, making the text easier to read and understand for a general audience.'
             ]
@@ -569,27 +569,27 @@ class FluentBotHelper
     {
         $presets = [
             [
-                'label' => 'Request More Information',
+                'label' => __('Request More Information', 'fluent-support'),
                 'text' => 'requestInfo',
                 'description' => 'Ask the customer to provide additional details or clarification about the issue they reported. This helps in gathering more information to resolve the issue effectively.'
             ],
             [
-                'label' => 'Acknowledge Issue',
+                'label' => __('Acknowledge Issue', 'fluent-support'),
                 'text' => 'acknowledgeIssue',
                 'description' => 'Confirm receipt of the customer\'s issue and reassure them that it is being investigated. This demonstrates that their concern is being taken seriously.'
             ],
             [
-                'label' => 'Provide Solution',
+                'label' => __('Provide Solution', 'fluent-support'),
                 'text' => 'provideSolution',
                 'description' => 'Offer a comprehensive solution or resolution to the problem described by the customer. This should address their concerns and provide actionable steps to resolve the issue.'
             ],
             [
-                'label' => 'Follow Up',
+                'label' => __('Follow Up', 'fluent-support'),
                 'text' => 'followUp',
                 'description' => 'Reach out to the customer after a solution has been provided to ensure that their issue has been resolved to their satisfaction. This helps in confirming the resolution and maintaining good customer relations.'
             ],
             [
-                'label' => 'Close Ticket',
+                'label' => __('Close Ticket', 'fluent-support'),
                 'text' => 'closeTicket',
                 'description' => 'Notify the customer that their ticket will be closed as the issue has been resolved. Ensure that all their concerns are addressed before closing the ticket.'
             ]

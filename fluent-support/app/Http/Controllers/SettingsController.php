@@ -722,7 +722,7 @@ class SettingsController extends Controller
 
         $drivers = apply_filters('fluent_support/storage_drivers_info', [
             'local'        => [
-                'title'         => 'Default WordPress Storage',
+                'title'         => __('Default WordPress Storage', 'fluent-support'),
                 'is_disabled'   => false,
                 'is_configured' => true,
                 'icon'          => FLUENT_SUPPORT_PLUGIN_URL . 'assets/images/icons/folder.svg',
@@ -782,7 +782,7 @@ class SettingsController extends Controller
         Helper::updateOption('file_upload_driver', $driver);
 
         return [
-            'message' => 'Upload driver has been updated successfully',
+            'message' => __('Upload driver updated.', 'fluent-support'),
             'driver'  => $driver
         ];
     }
@@ -935,7 +935,7 @@ class SettingsController extends Controller
 
         return [
             'success' => true,
-            'message' => 'Settings saved successfully',
+            'message' => __('Settings saved.', 'fluent-support'),
             'data'    => $responseData
         ];
     }

@@ -59,9 +59,10 @@ class Customer extends Person
     }
 
     /**
-     * maybeCreateCustomer method will update existing customer or create new
-     * This method will get request to create customer, this will check existence, if exist it will update otherwise it will create new.
-     * @param $customerData
+     * Find the customer for this data or create one. An existing record is only
+     * updated when the data carries a user_id or remote_uid.
+     *
+     * @param array $customerData
      * @return false|Customer
      */
     public static function maybeCreateCustomer($customerData)
@@ -89,48 +90,32 @@ class Customer extends Person
 
             $customerData = self::explodeFullName($customerData);
 
-            // we have to create customer
             $customer = self::create($customerData);
 
-            /*
-             * Action on customer create
-             *
-             * @since v1.0.0
-             * @param object $customer
-             */
-            do_action('fluent_support/customer_created', $customer);
+            if ($customer && $customer->exists) {
+                /*
+                 * Action on customer create
+                 *
+                 * @since v1.0.0
+                 * @param object $customer
+                 */
+                do_action('fluent_support/customer_created', $customer);
+            }
 
             return $customer;
         }
 
-        // An existing row may never be claimed for a WordPress account it is not
-        // already linked to. Binding happens when the row is first created, when
-        // the account registers (ProfileInfoService::onWPUserRegister), or when
-        // an agent sets it explicitly from the customer profile. Allowing an
-        // email match to write user_id here is what made a portal takeover
-        // persistent.
+        // Never link an existing row to a different WP account by email match.
+        // Linking happens on create, on registration, or by an agent.
         $incomingUserId = (int) Arr::get($customerData, 'user_id');
 
         if ($incomingUserId && $incomingUserId !== (int) $customer->user_id) {
             unset($customerData['user_id']);
         }
 
-        // Intake may not move the contact address of a record that belongs to a
-        // WordPress account. Every caller here builds its payload from an
-        // address it has not verified -- most of them from the signed-in
-        // account's own email, which WordPress lets that account change with no
-        // confirmation at all.
-        //
-        // Without this, ProfileInfoService::onWPProfileUpdate holding the
-        // address is worth nothing: it refuses the unverified change, and then
-        // the next POST to /customer-portal/tickets resolves the same record
-        // through here and writes the new address anyway. It also produced
-        // duplicate rows on an address belonging to somebody else, without the
-        // collision check the profile_update path applies.
-        //
-        // The address moves through the two paths that prove something instead:
-        // EmailClaimService, where the customer opens a link sent to the address
-        // being claimed, and an agent editing the record directly.
+        // The incoming email is unverified (WP lets users change theirs without
+        // confirmation), so it must not overwrite a linked customer's address.
+        // That only changes via EmailClaimService or an agent edit.
         if ((int) $customer->user_id) {
             unset($customerData['email']);
         }
@@ -146,7 +131,6 @@ class Customer extends Person
 
 
     /**
-     * One2Many: Customer has to many Click Tickets
      * @return Model Collection
      */
     public function tickets()
@@ -161,9 +145,10 @@ class Customer extends Person
     }
 
     /**
-     * getCustomerFromData method will return customer information by user id or email address
-     * @param $customerData
-     * @return false
+     * Look up by remote_uid, then user_id, then email.
+     *
+     * @param array $customerData
+     * @return false|Customer
      */
     public static function getCustomerFromData($customerData)
     {
@@ -179,16 +164,10 @@ class Customer extends Person
             }
         }
 
-        // A WordPress user id is the only identity that can be trusted here. An
-        // account email is editable by its own holder with no verification: the
-        // REST users endpoint calls wp_update_user() directly and skips the
-        // confirmation flow that profile.php runs. An email must therefore never
-        // be able to reach a customer row that belongs to somebody else.
-        // Both lookups order by id so the row that wins is always the oldest
-        // match rather than whatever the storage engine returns first. The email
-        // column carries a plain index, not a unique one, so duplicates are
-        // possible and an inbound reply must keep threading onto the original
-        // record. Helper::getCurrentPerson() orders for the same reason.
+        // When a user id is given, don't fall back to email: a WP account's email
+        // is unverified (the REST users endpoint skips confirmation), so it must
+        // not reach another person's row. Email isn't unique, so take the oldest
+        // match to keep replies threading onto the original record.
         if ($userId) {
             return self::where('user_id', $userId)->orderBy('id', 'ASC')->first() ?: false;
         }
@@ -201,7 +180,6 @@ class Customer extends Person
     }
 
     /**
-     * getTicketCounts method will return the number of tickets by a customer
      * @return mixed
      */
     public function getTicketCounts()
@@ -210,7 +188,6 @@ class Customer extends Person
     }
 
     /**
-     * getResponseCounts will return the number of responses by a customer
      * @return mixed
      */
     public function getResponseCounts()

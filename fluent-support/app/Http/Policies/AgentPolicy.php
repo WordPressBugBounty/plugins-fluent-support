@@ -9,13 +9,12 @@ use FluentSupport\Framework\Foundation\Policy;
 class AgentPolicy extends Policy
 {
     /**
-     * Check user permission for any method
      * @param  \FluentSupport\Framework\Http\Request\Request $request
      * @return Boolean
      */
     public function verifyRequest(Request $request)
     {
-        // Read access (index) and avatar routes keep the existing boundary.
+        // Only reached by routes without their own method here (index, avatar).
         return PermissionManager::currentUserCan('fst_sensitive_data');
     }
 
@@ -35,13 +34,9 @@ class AgentPolicy extends Policy
     }
 
     /**
-     * Agent records carry the plugin's permission set, so mutating them is a
-     * privilege-granting operation. Gate on a WordPress capability the plugin's
-     * own permission system cannot mint. Throwing (not returning
-     * false) surfaces a specific message instead of WordPress core's generic
-     * "Sorry, you are not allowed to do that." The exception code is carried
-     * through as the HTTP status by Route::permissionCallback(), so anonymous
-     * callers get the canonical 401 rather than 403.
+     * Agent records carry plugin permissions, so editing them grants privileges.
+     * Gate on manage_options, which the plugin's own permission system can't grant.
+     * Throwing gives a specific message, and the code becomes the HTTP status.
      *
      * @return Boolean
      * @throws \Exception

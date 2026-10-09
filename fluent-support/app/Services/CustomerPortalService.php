@@ -3,10 +3,12 @@
 namespace FluentSupport\App\Services;
 
 use Exception;
+use FluentSupport\App\Http\Policies\PortalPolicy;
 use FluentSupport\App\Models\MailBox;
 use FluentSupport\App\Models\Meta;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Models\Customer;
+use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\App\Services\Tickets\ResponseService;
 use FluentSupport\App\Services\Tickets\TicketService;
 use FluentSupport\Framework\Support\Arr;
@@ -16,7 +18,33 @@ use FluentSupport\App\Models\Conversation;
 class CustomerPortalService
 {
     /**
-     * This `getTickets` method is responsible for getting tickets for customer
+     * Ticket columns a customer never sees: the agent-set priority and the
+     * email threading / dedupe internals.
+     */
+    const PRIVATE_TICKET_FIELDS = ['priority', 'message_id', 'content_hash', 'secret_content'];
+
+    /**
+     * Hide PRIVATE_TICKET_FIELDS on a ticket, or on each ticket of a list or page.
+     *
+     * @param mixed $tickets
+     * @return mixed
+     */
+    public static function hidePrivateTicketFields($tickets)
+    {
+        if ($tickets instanceof Ticket) {
+            $tickets->makeHidden(self::PRIVATE_TICKET_FIELDS);
+        } elseif (is_iterable($tickets)) {
+            foreach ($tickets as $ticket) {
+                if ($ticket instanceof Ticket) {
+                    $ticket->makeHidden(self::PRIVATE_TICKET_FIELDS);
+                }
+            }
+        }
+
+        return $tickets;
+    }
+
+    /**
      * @param object $customer
      * @param string $requestedStatus
      * @param array|null $options
@@ -34,7 +62,6 @@ class CustomerPortalService
     }
 
     /**
-     * getTicket method will get the ticket information with customer and agent as well as response in a ticket by ticket id
      * @param array $customerAdditionalData
      * @param int $ticketId
      * @return array
@@ -43,6 +70,12 @@ class CustomerPortalService
     public function getTicket($customerAdditionalData, $ticketId)
     {
         $ticket = $this->getTicketByID($ticketId);
+
+        // Same message as a denied ticket, so an unknown number reveals nothing.
+        if (!$ticket) {
+            throw new \Exception(esc_html__('Sorry, You do not have permission to this support ticket', 'fluent-support'));
+        }
+
         // translators: %s is the time duration (e.g., "2 hours", "3 days")
         $ticket->human_date = sprintf(__('%s ago', 'fluent-support'), human_time_diff(strtotime($ticket->created_at), current_time('timestamp')));
 
@@ -58,23 +91,22 @@ class CustomerPortalService
     }
 
     /**
-     * This `createTicket` method is responsible for creating ticket for customer
      * @param object $customer
      * @param array $data
      * @param int $mailboxId
+     * @param bool $onBehalf Filed by a remote portal for the customer; their uploads are the customer's.
      * @return Ticket
      * @throws Exception
      */
-    public function createTicket($customer, $data, $mailboxId)
+    public function createTicket($customer, $data, $mailboxId, $onBehalf = false)
     {
         $this->validateCustomer($customer);
 
         $data = $this->onlyAllowedPortalTicketFields($data);
 
-        // Input is already unslashed at the request boundary; sanitize only, so
-        // literal backslashes in the title and body survive.
+        // Already unslashed at the request boundary. Don't unslash again or literal backslashes are lost.
         $data['title'] = sanitize_text_field($data['title']);
-        $data['content'] = wp_specialchars_decode(wp_kses_post($data['content']));
+        $data['content'] = wp_kses_post($data['content']);
         $data['customer_id'] = $customer->id;
         $data['product_source'] = 'local';
         $data['mailbox_id'] = $this->resolveMailboxId($mailboxId);
@@ -83,14 +115,13 @@ class CustomerPortalService
         $disabledFields = apply_filters('fluent_support/disabled_ticket_fields', []);
         $this->validateDisabledFields($data, $disabledFields);
 
-        return $this->storeTicket($data, $customer, $disabledFields);
+        return $this->storeTicket($data, $customer, $disabledFields, $onBehalf);
     }
 
     /**
-     * Restricts customer-submitted ticket data to the fields a portal customer is allowed to set.
-     * The framework validator returns the entire request payload, and several Ticket fillable
-     * columns (agent_id, status, privacy, created_by, closed_by, serial_number, ticket_number, etc.)
-     * are agent/system-controlled, so they must never pass through from raw request input.
+     * The validator returns the whole payload, and many fillable Ticket columns (agent_id,
+     * status, privacy, ...) are agent-only, so keep only what a customer may set.
+     *
      * @param array $data
      * @return array
      */
@@ -111,7 +142,6 @@ class CustomerPortalService
 
 
     /**
-     * This `createResponse` method is responsible for creating response by customer in a ticket by ticket id, and data
      * @param array $customerAdditionalData
      * @param int $ticketId
      * @param array $data
@@ -121,9 +151,7 @@ class CustomerPortalService
      */
     public function createResponse($customerAdditionalData, $ticketId, $data)
     {
-        // Input is already unslashed at the request boundary and ResponseService
-        // sanitizes the content; unslashing here stripped literal backslashes.
-        $data['content'] = wp_specialchars_decode($data['content']);
+        // Already unslashed at the request boundary; ResponseService sanitizes it.
         $data['conversation_type'] = 'response';
 
         $ticket = Ticket::with(['customer'])->wherePublicIdentifier($ticketId)->firstOrFail();
@@ -131,7 +159,25 @@ class CustomerPortalService
 
         $this->checkCustomerTicketAccess($customer, $ticket, 'response');
 
+        // Checked before anything changes, so a blank reply neither reopens nor saves.
+        if (!$this->hasReplyContent(Arr::get($data, 'content'))) {
+            throw new \Exception(esc_html__('Please write a reply before sending.', 'fluent-support'));
+        }
+
+        // A reply reopens a closed ticket, as an emailed reply does, so it is never left
+        // closed with an unanswered customer message in it. Reopened before the reply is
+        // saved, as email piping does, so the reply hooks see an active ticket. Not when
+        // the customer asked to close it with this reply.
+        if ($ticket->status == 'closed' && Arr::get($data, 'close_ticket') != 'yes') {
+            (new TicketService())->reopen($ticket, $customer);
+        }
+
         $responseData = (new ResponseService())->createResponse($data, $customer, $ticket);
+
+        if (!$responseData) {
+            throw new \Exception(esc_html__('Please write a reply before sending.', 'fluent-support'));
+        }
+
         $responseData['ticket'] = Ticket::find($ticket->id);
         $responseData['response']->content = Helper::refreshSignedAttachmentUrls($responseData['response']->content, $ticket->id);
         $responseData['response']->load([
@@ -143,13 +189,12 @@ class CustomerPortalService
         return [
             'message'  => __('Reply has been added', 'fluent-support'),
             'response' => $responseData['response'],
-            'ticket'   => $responseData['ticket']
+            'ticket'   => self::hidePrivateTicketFields($responseData['ticket'])
         ];
     }
 
 
     /**
-     * This `closeTicket` is responsible for closing ticket by ticket id
      * @param array $customerAdditionalData
      * @param int $ticketId
      * @return array
@@ -164,12 +209,11 @@ class CustomerPortalService
 
         return [
             'message' => __('Ticket has been closed', 'fluent-support'),
-            'ticket'  => (new TicketService())->close($ticket, $customer)
+            'ticket'  => self::hidePrivateTicketFields((new TicketService())->close($ticket, $customer))
         ];
     }
 
     /**
-     * This `reOpenTicket` is responsible for reopening ticket by ticket id
      * @param array $customerAdditionalData
      * @param int $ticketId
      * @return array
@@ -184,12 +228,11 @@ class CustomerPortalService
 
         return [
             'message' => __('Ticket has been opened again', 'fluent-support'),
-            'ticket'  => (new TicketService())->reopen($ticket, $customer)
+            'ticket'  => self::hidePrivateTicketFields((new TicketService())->reopen($ticket, $customer))
         ];
     }
 
     /**
-     * This `validateDisabledFields` method is responsible for validating disabled fields
      * @param array $data
      * @param array $disabledFields
      * @return array $data
@@ -211,17 +254,17 @@ class CustomerPortalService
 
 
     /**
-     * This `storeTicket` method is responsible for storing a ticket in Ticket Model
      * @param array $data
      * @param object $customer
      * @param array $disabledFields
+     * @param bool $onBehalf
      * @return Ticket
      * @since 1.5.7
      */
-    private function storeTicket($data, $customer, $disabledFields)
+    private function storeTicket($data, $customer, $disabledFields, $onBehalf = false)
     {
         /*
-         * Filter ticket data
+         * Filter ticket data before it's saved.
          *
          * @since v1.0.0
          * @param array  $data
@@ -230,7 +273,7 @@ class CustomerPortalService
         $data = apply_filters('fluent_support/create_ticket_data', $data, $customer);
 
         /*
-         * Action before ticket create
+         * Fires before the ticket is created.
          *
          * @since v1.0.0
          * @param array  $data
@@ -240,7 +283,7 @@ class CustomerPortalService
 
         $ticket = Ticket::create($data);
 
-        TicketService::addTicketAttachments($data, $disabledFields, $ticket, $customer);
+        TicketService::addTicketAttachments($data, $disabledFields, $ticket, $customer, $onBehalf);
         $this->addCustomData($data, $ticket);
 
         do_action('fluent_support/ticket_created', $ticket, $customer);
@@ -250,7 +293,6 @@ class CustomerPortalService
 
 
     /**
-     * This `addCustomData` method is responsible for adding custom data to ticket
      * @param array $data
      * @param object $ticket
      * @return void
@@ -260,15 +302,13 @@ class CustomerPortalService
         if (defined('FLUENTSUPPORTPRO')) {
             $customData = Arr::get($data, 'custom_data');
             if ($customData) {
-                // Already unslashed at the request boundary.
                 $ticket->syncCustomFields($customData);
             }
         }
     }
 
     /**
-     * This `validateCustomer` method is responsible for validating customer
-     * @param object|null $customer // It can be null if there's no customer
+     * @param object|null $customer
      * @since 1.5.7
      * @throws Exception
      */
@@ -284,7 +324,8 @@ class CustomerPortalService
     }
 
     /**
-     * This `getCustomer` method is responsible for getting customer
+     * With a valid signed ticket hash the ticket's own customer is used, otherwise the current user.
+     *
      * @param array $customerAdditionalData
      * @param object $ticket
      * @return object $customer
@@ -296,12 +337,25 @@ class CustomerPortalService
     {
         $intendedHash = Arr::get($customerAdditionalData, 'intended_ticket_hash');
         if ($intendedHash && Helper::isPublicSignedTicketEnabled()) {
-            if ($ticket->hash !== $intendedHash) {
+            if (!is_string($intendedHash) || !hash_equals((string) $ticket->hash, $intendedHash)) {
                 throw new \Exception(esc_html__('Sorry, You do not have permission to this support ticket', 'fluent-support'));
             }
             $customer = $ticket->customer;
         } else {
-            $customer = $this->resolveCustomer(Arr::get($customerAdditionalData, 'on_behalf'), Arr::get($customerAdditionalData, 'user_ip'));
+            $onBehalf = Arr::get($customerAdditionalData, 'on_behalf');
+
+            // Signed links are off: see PortalPolicy::maybePublicSignedRequest().
+            if ($intendedHash && !$onBehalf && PortalPolicy::canActOnBehalf()) {
+                throw new \Exception(esc_html__('Sorry, You do not have permission to this support ticket', 'fluent-support'));
+            }
+
+            // An agent acting for a customer keeps their own mailbox and visibility limits.
+            // Site admins have full access and may not have an agent record at all.
+            if ($onBehalf && !current_user_can('manage_options') && !(new AgentTicketAccess())->currentAgentCanAccess($ticket)) {
+                throw new \Exception(esc_html__('Sorry, You do not have permission to this support ticket', 'fluent-support'));
+            }
+
+            $customer = $this->resolveCustomer($onBehalf, Arr::get($customerAdditionalData, 'user_ip'));
         }
 
         if (!$customer) {
@@ -312,7 +366,6 @@ class CustomerPortalService
     }
 
     /**
-     * This `getTicketStatues` method is responsible for getting ticket statuses
      * @param string $requestedStatus
      * @return array
      * @since 1.8.1
@@ -330,7 +383,6 @@ class CustomerPortalService
 
 
     /**
-     * This `ticketsAdditionalData` method is responsible for getting tickets with additional data
      * @param object $customer
      * @param array $statuses
      * @param array|null $options
@@ -377,16 +429,40 @@ class CustomerPortalService
             $ticket->preview_response = $ticket->getLastResponse();
         }
 
-        return $tickets;
+        return self::hidePrivateTicketFields($tickets);
     }
 
     /**
-     * `resolveCustomer` method will create and return or only return existing customer
-     * This method will get customer id or customer info or option to force create as parameter.
+     * Keeps only scalar values, so sanitize_text_field() never gets an array.
+     * An empty result makes resolveCustomer() use the logged-in user.
+     *
+     * @param mixed $onBehalf
+     * @return array
+     */
+    public function sanitizeOnBehalf($onBehalf)
+    {
+        if (!is_array($onBehalf)) {
+            return [];
+        }
+
+        $sanitized = [];
+
+        foreach ($onBehalf as $key => $value) {
+            if (is_scalar($value)) {
+                $sanitized[sanitize_text_field($key)] = sanitize_text_field($value);
+            }
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Find the customer for $onBehalf (or the current user), creating it when $forceCreate is set.
+     *
      * @param array $onBehalf
-     * @param string $userIp // IP address of user
-     * @param bool $forceCreate Default: false // If true, it will create a new customer
-     * @return Customer | false //
+     * @param string $userIp
+     * @param bool $forceCreate
+     * @return Customer|false
      */
     public function resolveCustomer($onBehalf, $userIp, $forceCreate = false)
     {
@@ -411,11 +487,35 @@ class CustomerPortalService
     }
 
     /**
-     * resolveMailboxId method will either get information of the mailbox added by user or default and return the id
-     * @param int $mailboxId
-     * @return null
+     * Whether a reply has something to read: text, or an image. Editors leave markup
+     * such as <p>&nbsp;</p> behind when the text is deleted.
+     *
+     * @param mixed $content
+     * @return bool
      */
-    private function resolveMailboxId($mailboxId)
+    private function hasReplyContent($content)
+    {
+        // ResponseService refuses whatever empty() treats as empty, "0" included.
+        if (!is_string($content) || empty($content)) {
+            return false;
+        }
+
+        if (stripos($content, '<img') !== false) {
+            return true;
+        }
+
+        $text = wp_strip_all_tags(str_ireplace(['&nbsp;', '&#160;'], ' ', $content));
+
+        return trim(html_entity_decode($text, ENT_QUOTES, 'UTF-8'), " \t\n\r\0\x0B\xC2\xA0") !== '';
+    }
+
+    /**
+     * The given mailbox's id, falling back to the default mailbox.
+     *
+     * @param int $mailboxId
+     * @return int|null
+     */
+    public function resolveMailboxId($mailboxId)
     {
         $mailbox = MailBox::find($mailboxId);
         if ($mailbox) {
@@ -430,11 +530,8 @@ class CustomerPortalService
         return null;
     }
 
-    // Supportive methods for getTicket
-
     /**
-     * This `getTicketByID` method is responsible for getting a ticket by id
-     * @param $ticketId
+     * @param int|string $ticketId
      * @return object $ticket
      */
     private function getTicketByID($ticketId)
@@ -457,9 +554,9 @@ class CustomerPortalService
     }
 
     /**
-     * This `checkCustomerTicketAccess` method is responsible for checking customer ticket access
      * @param object $customer
      * @param object $ticket
+     * @param string|false $action
      * @return bool true if access is granted
      * @throws Exception
      */
@@ -500,7 +597,6 @@ class CustomerPortalService
 
 
     /**
-     * This `getResponses` method is responsible for getting a ticket's responses by ticket id
      * @param int $ticketId
      * @return mixed
      */
@@ -563,7 +659,6 @@ class CustomerPortalService
     }
 
     /**
-     * This `syncTicketAdditionData` method is responsible for syncing ticket additional data
      * @param object $ticket
      * @return object $ticket
      */
@@ -593,18 +688,23 @@ class CustomerPortalService
             $ticket->custom_fields = $ticket->customData('public', true);
         }
 
-        // Load agent info if ticket was created on behalf of customer
+        // Set when an agent opened the ticket on the customer's behalf. Only the
+        // display fields leave the server: the loaded Agent row carries the
+        // agent's email, IP and user id, so it is dropped again after reading.
         if ($ticket->created_by) {
             $ticket->load('created_by_person');
             if ($ticket->created_by_person) {
                 $ticket->created_by_agent = [
-                    'full_name' => $ticket->created_by_person->full_name,
-                    'photo'     => $ticket->created_by_person->photo,
+                    'full_name'       => $ticket->created_by_person->full_name,
+                    'photo'           => $ticket->created_by_person->photo,
+                    // The agent's first response is the opening message; skip the placeholder body.
+                    'agent_initiated' => $ticket->isAgentInitiated(),
                 ];
             }
+            $ticket->unsetRelation('created_by_person');
         }
 
-        return $ticket;
+        return self::hidePrivateTicketFields($ticket);
     }
 
     /**
@@ -636,16 +736,70 @@ class CustomerPortalService
         ])->first();
 
         if ($existingAgentFeedback) {
-            return $this->updateExistingFeedback($existingAgentFeedback, $approvalStatus);
-        } else {
-            $agentFeedback = Meta::create([
-                'object_id' => $conversationID,
-                'key' => 'agent_feedback_ratings',
-                'object_type' => 'conversation_meta',
-                'value' => $approvalStatus,
-            ]);
-            return $agentFeedback;
+            $wasRemoved = $existingAgentFeedback->value === $approvalStatus;
+            $result = $this->updateExistingFeedback($existingAgentFeedback, $approvalStatus);
+            if (!$wasRemoved) {
+                $this->fireFeedbackReceived($approvalStatus, $conversation);
+            }
+            return $result;
         }
+
+        $agentFeedback = Meta::create([
+            'object_id' => $conversationID,
+            'key' => 'agent_feedback_ratings',
+            'object_type' => 'conversation_meta',
+            'value' => $approvalStatus,
+        ]);
+
+        $this->fireFeedbackReceived($approvalStatus, $conversation);
+
+        return $agentFeedback;
+    }
+
+    /**
+     * A customer rated an agent's reply (or changed the rating). Clicking the
+     * same rating again removes it and fires nothing. Each rating fires at most
+     * once per reply, so clicking back and forth can't rerun workflows.
+     *
+     * @param string $rating 'like' or 'dislike'
+     * @param Conversation $conversation The rated reply.
+     * @return void
+     */
+    private function fireFeedbackReceived($rating, $conversation)
+    {
+        $ticket = Ticket::with('customer')->find($conversation->ticket_id);
+
+        if (!$ticket) {
+            return;
+        }
+
+        $firedKey = '_agent_feedback_fired_' . $rating;
+        $alreadyFired = Meta::where('object_type', 'conversation_meta')
+            ->where('object_id', $conversation->id)
+            ->where('key', $firedKey)
+            ->exists();
+
+        if ($alreadyFired) {
+            return;
+        }
+
+        Meta::create([
+            'object_type' => 'conversation_meta',
+            'object_id'   => $conversation->id,
+            'key'         => $firedKey,
+            'value'       => current_time('mysql'),
+        ]);
+
+        /*
+         * Fires when a customer likes or dislikes an agent's reply.
+         *
+         * @since 2.4.1
+         * @param string       $rating       'like' or 'dislike'
+         * @param Conversation $conversation The rated reply.
+         * @param Ticket       $ticket
+         * @param Customer     $customer
+         */
+        do_action('fluent_support/agent_feedback_received', $rating, $conversation, $ticket, $ticket->customer);
     }
 
     private function updateExistingFeedback($existingAgentFeedback, $approvalStatus)

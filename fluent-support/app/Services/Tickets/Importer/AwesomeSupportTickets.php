@@ -29,7 +29,6 @@ class AwesomeSupportTickets extends BaseImporter
 	}
 
 	/**
-	 * This `doMigration` method will migrate ticket from other support system
 	 * @param int $page
 	 * @param string $handler
 	 * @return array
@@ -76,10 +75,9 @@ class AwesomeSupportTickets extends BaseImporter
     }
 
     /**
-	 * This `getTickets` method will get tickets from other support system
 	 * @param int $limit
 	 * @param int $page
-	 * @return object $tickets
+	 * @return array $tickets
 	 */
 	public function getTickets( $limit, $page )
     {
@@ -142,10 +140,9 @@ class AwesomeSupportTickets extends BaseImporter
     }
 
     /**
-     * This `getMeta` method will get associated meta data of a ticket
      * @param string $metaKey
      * @param int $postId
-     * @return array
+     * @return mixed
      */
     public function getMeta($metaKey, $postId)
     {
@@ -153,7 +150,6 @@ class AwesomeSupportTickets extends BaseImporter
     }
 
     /**
-     * This `getReplies` method will get associated replies with a ticket by it's id
      * @param object $ticket
      * @return array $formattedReplies
      */
@@ -212,8 +208,7 @@ class AwesomeSupportTickets extends BaseImporter
 	}
 
     /**
-     * This `deleteTickets` method will delete tickets with all available data
-     * @param int $page //In some scenario it can be id of ticket
+     * @param int $page
      * @return array $response
      */
     public function deleteTickets($page)

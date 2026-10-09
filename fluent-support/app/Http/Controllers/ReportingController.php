@@ -12,11 +12,7 @@ use FluentSupport\App\Models\Conversation;
 use FluentSupport\App\Models\TagPivot;
 
 /**
- * ReportingController class for REST API
- * This class is responsible for getting data for all request related to report
- * @package FluentSupport\App\Http\Controllers
- *
- * @version 1.0.0
+ * Report endpoints.
  */
 class ReportingController extends Controller
 {
@@ -55,15 +51,9 @@ class ReportingController extends Controller
             ->toArray();
     }
 
-    public function getActiveTicketsByProduct()
-    {
-        return [
-            'stats' => StatModule::getActiveTicketsByProductStats()
-        ];
-    }
-
     /**
-     * getAgentOverallReports method will return the overall statistics report for logged-in agent
+     * Stats for the logged-in agent.
+     *
      * @param Request $request
      * @return array
      */
@@ -78,14 +68,12 @@ class ReportingController extends Controller
     }
 
     /**
-     * getAgentResolveChart method will generate ticket data for resolved ticket
      * @param Request $request
      * @param Reporting $reporting
      * @return array
      */
     public function getAgentResolveChart(Request $request, Reporting $reporting)
     {
-        //Get logged in agent information
         $agent =  Helper::getAgentByUserId(get_current_user_id());
         list($from, $to) = self::getSanitizedDateRange($request);
 
@@ -95,7 +83,6 @@ class ReportingController extends Controller
     }
 
     /**
-     * getAgentResponseChart method will generate the statistics of response by agent in tickets within date range
      * @param Request $request
      * @param Reporting $reporting
      * @return array
@@ -111,8 +98,8 @@ class ReportingController extends Controller
     }
 
     /**
-     * getPersonalSummary method will generate summary for specific agent
-     * This method will count closed tickets, open tickets, responses/interactions with ticket by agent within a date range
+     * Closed/open ticket and response counts for the logged-in agent in a date range.
+     *
      * @param Reporting $reporting
      * @param Request $request
      * @return array
@@ -127,9 +114,10 @@ class ReportingController extends Controller
     }
 
     /**
-     * getStats method will return statistics similar to getOverallReports but with filters
-     * Returns: New Tickets, Active Tickets, Closed Tickets, and Responses
-     * Filters: date_range, mailbox_id (business_box), product_id, agent_id, customer_id
+     * Overview counts filtered by date_range, mailbox_id (or business_box), product_id,
+     * agent_id, agent_group_id and customer_id. With agent_id, active_tickets is
+     * replaced by the agent's total_replies.
+     *
      * @param Request $request
      * @return array
      */
@@ -186,13 +174,22 @@ class ReportingController extends Controller
         $applyDateRange($openQuery);
         $openTickets = $openQuery->count();
 
+        $agentId = $filters['agent_id'];
+
         $responsesQuery = $access->applyMailboxRestrictionScopeViaTicket(
             Conversation::query()->where('conversation_type', 'response')
         );
 
-        if (array_filter($filters) || $agentIds !== null) {
-            $responsesQuery->whereHas('ticket', function ($q) use ($filters, $agentIds) {
-                foreach ($filters as $field => $value) {
+        // For a single agent, count the replies they wrote, not every reply on tickets assigned to them.
+        $ticketFilters = $filters;
+        if ($agentId) {
+            $responsesQuery->where('person_id', $agentId);
+            unset($ticketFilters['agent_id']);
+        }
+
+        if (array_filter($ticketFilters) || $agentIds !== null) {
+            $responsesQuery->whereHas('ticket', function ($q) use ($ticketFilters, $agentIds) {
+                foreach ($ticketFilters as $field => $value) {
                     if ($value) {
                         $q->where($field, $value);
                     }
@@ -206,20 +203,8 @@ class ReportingController extends Controller
         $applyDateRange($responsesQuery, 'created_at');
         $responses = $responsesQuery->count();
 
-        $agentId = $filters['agent_id'];
-
         if ($agentId) {
-            $repliesQuery = $access->applyMailboxRestrictionScopeViaTicket(
-                Conversation::query()
-                    ->where('person_id', $agentId)
-                    ->where('conversation_type', 'response')
-            );
-
-            $applyDateRange($repliesQuery, 'created_at');
-            $totalReplies = $repliesQuery->count();
-
             $stats = [
-                'total_replies' => $totalReplies,
                 'new_tickets' => $newTickets,
                 'closed_tickets' => $closedTickets,
                 'responses' => $responses,
@@ -238,13 +223,16 @@ class ReportingController extends Controller
         }
 
         $labels = [
-            'total_replies'  => __('Total Replies', 'fluent-support'),
             'new_tickets'    => __('New Tickets', 'fluent-support'),
             'active_tickets' => __('Active Tickets', 'fluent-support'),
             'closed_tickets' => __('Closed Tickets', 'fluent-support'),
             'responses'      => __('Responses', 'fluent-support'),
             'open_tickets'   => __('Open Tickets', 'fluent-support'),
         ];
+
+        if ($agentId) {
+            $labels['responses'] = __('Total Responses', 'fluent-support');
+        }
 
         $overallReports = [];
         foreach ($stats as $key => $count) {

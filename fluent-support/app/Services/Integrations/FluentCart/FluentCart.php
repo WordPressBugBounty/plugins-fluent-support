@@ -1,17 +1,20 @@
 <?php
 
 namespace FluentSupport\App\Services\Integrations\FluentCart;
+use FluentCart\App\Helpers\Helper as CartHelper;
+use FluentCart\App\Models\Customer as CartCustomer;
 use FluentCart\App\Models\Order;
+use FluentCart\App\Services\URL;
 use FluentSupport\App\Services\Helper;
-use FluentSupport\Framework\Support\Arr;
-use FluentSupport\App\Models\Customer;
+use FluentSupport\App\Services\ProfileInfoService;
 
 class FluentCart
 {
+    const WIDGET_KEY = 'fluent_cart_purchases';
+
     public function boot()
     {
-//        add_filter('fluent_support/customer_extra_widgets', array($this, 'getFluentCartPurchaseWidgets'), 120, 2);
-        // add_filter('fluent_support/customer_extra_widgets', array($this, 'getFluentCartProLicenseWidget'), 125, 2);
+        add_filter('fluent_support/customer_extra_widgets', array($this, 'getPurchaseWidgets'), 120, 3);
 
         if (
             !apply_filters('fluent_support/disable_fc_menu', false) &&
@@ -21,215 +24,343 @@ class FluentCart
         }
     }
 
-    public function getFluentCartPurchaseWidgets($widgets, $customer)
+    public function getPurchaseWidgets($widgets, $customer, $context = null)
     {
-        $wpUserId = $customer->user_id;
+        if (!ProfileInfoService::wantsWidget($context, self::WIDGET_KEY)) {
+            return $widgets;
+        }
 
-        // Get all order items for this customer, grouped by product
-        $orderItems = \FluentCart\App\Models\OrderItem::whereHas('order.customer', function ($query) use ($wpUserId) {
-            $query->where('user_id', $wpUserId);
-        })
-            ->with([
-                'order' => function ($query) {
-                    $query->select(['id', 'status', 'created_at', 'total_amount', 'currency', 'invoice_no']);
-                }
-            ])
-            ->select(['id', 'order_id', 'post_id', 'post_title', 'title', 'payment_type', 'unit_price', 'subtotal', 'quantity'])
-            ->orderByDesc('id')
+        $cartCustomer = $this->findCustomer($customer);
+
+        if (!$cartCustomer) {
+            return $widgets;
+        }
+
+        // The totals come from the customer record; the list needs only the latest orders.
+        $orders = Order::query()->where('customer_id', $cartCustomer->id)
+            ->orderBy('id', 'DESC')
+            ->with(['order_items', 'subscriptions'])
+            ->limit(50)
             ->get();
 
-        if ($orderItems->isEmpty()) {
+        if ($orders->isEmpty()) {
             return $widgets;
         }
 
-        // Create individual product entries for each order item (no grouping)
-        $formattedProducts = [];
-
-        foreach ($orderItems as $item) {
-            $licenseType = $this->getLicenseType($item);
-
-            $formattedProducts[] = [
-                'product_name' => $item->post_title,
-                'variation_name' => $item->title !== $item->post_title ? $item->title : null,
-                'license_type' => $licenseType,
-                'price' => $item->unit_price,
-                'currency' => $item->order->currency,
-                'formatted_price' => $item->formatted_total,
-                'status' => $this->getProductStatus($item),
-                'order' => [
-                    'id' => $item->order->id,
-                    'invoice_no' => $item->order->invoice_no,
-                    'status' => $item->order->status,
-                    'date' => $item->order->created_at->format('Y-m-d H:i:s'),
-                    'currency' => $item->order->currency,
-                    'total' => number_format($item->order->total_amount / 100, 2, '.', ''),
-                    'quantity' => $item->quantity
-                ]
+        if (ProfileInfoService::isMcpWidgetRequest($context)) {
+            $widgets[self::WIDGET_KEY] = [
+                'title' => __('FluentCart Purchases', 'fluent-support'),
+                'mcp'   => $this->getMcpData($orders)
             ];
-        }
 
-        // Sort products by most recent order date
-        usort($formattedProducts, function ($a, $b) {
-            return strtotime($b['order']['date']) - strtotime($a['order']['date']);
-        });
-
-        // Get FluentCart customer ID
-        $fluentCartCustomer = \FluentCart\App\Models\Customer::where('user_id', $wpUserId)->first();
-        if (!$fluentCartCustomer) {
             return $widgets;
         }
 
-        $widgets['fct_purchases'] = [
-            'title'  => __('FluentCart Purchases', 'fluent-support'),
-            'products' => $formattedProducts,
-            'fluent_cart_customer_id' => $fluentCartCustomer->id,
-            'summary' => [
-                'lifetime_value' => \FluentCart\App\Helpers\Helper::toDecimal($fluentCartCustomer->ltv),
-                'currency' => Arr::get($formattedProducts, '0.currency', \FluentCart\Api\CurrencySettings::get('currency')),
-                'total_purchases' => $fluentCartCustomer->purchase_count,
-                'first_purchase' => $fluentCartCustomer->first_purchase_date ? gmdate('F j, Y', strtotime($fluentCartCustomer->first_purchase_date)) : null,
-                'last_purchase' => $fluentCartCustomer->last_purchase_date ? gmdate('F j, Y', strtotime($fluentCartCustomer->last_purchase_date)) : null,
-            ]
-        ];
+        $widgets[self::WIDGET_KEY] = array_merge(
+            ['title' => __('FluentCart Purchases', 'fluent-support')],
+            $this->getWidgetData($cartCustomer, $orders)
+        );
 
         return $widgets;
     }
 
-    // public function getFluentCartProLicenseWidget($widgets, $customer)
-    // {
-    //     // Add customer's product licenses if available
-    //     $licenses = $this->getCustomerProductLicenses($customer);
-
-    //     if ($licenses) {
-    //         $widgets['fct_license'] = [
-    //             'header' => __('FluentCart Product Licenses', 'fluent-support'),
-    //             'licenses' => $licenses
-    //         ];
-    //     }
-
-    //     return $widgets;
-    // }
-
     /**
-     * Get customer's product licenses from FluentCart Pro
+     * Stats and recent purchases, drawn by the support site's sidebar as tiles and a list.
      *
-     * @param Customer $customer
-     * @return array|null Structured license data or null if not available
+     * @param CartCustomer $cartCustomer
+     * @param \FluentCart\Framework\Support\Collection $orders Newest first.
+     * @return array
      */
-    private function getCustomerProductLicenses($customer)
+    private function getWidgetData($cartCustomer, $orders)
     {
-        // Check if FluentCart Pro License model is available
-        if (!class_exists('\FluentCartPro\App\Modules\Licensing\Models\License')) {
-            return null;
+        $stats = [
+            [
+                'label' => __('Lifetime Value', 'fluent-support'),
+                'value' => self::formatAmount($cartCustomer->ltv, $orders->first()->currency),
+                'url'   => URL::getDashboardUrl('customers/' . $cartCustomer->id . '/view'),
+            ],
+            [
+                'label' => __('Paid Purchases', 'fluent-support'),
+                'value' => (string)(int)$cartCustomer->purchase_count,
+            ],
+        ];
+
+        if ($cartCustomer->first_purchase_date) {
+            $stats[] = [
+                'label' => __('First Paid Order', 'fluent-support'),
+                'value' => self::gmtDateIso($cartCustomer->first_purchase_date),
+                'type'  => 'date',
+            ];
         }
 
-        try {
-            $wpUserId = $customer->user_id;
-            if (!$wpUserId) {
-                return null;
+        if ($cartCustomer->last_purchase_date) {
+            $stats[] = [
+                'label' => __('Last Paid Order', 'fluent-support'),
+                'value' => self::gmtDateIso($cartCustomer->last_purchase_date),
+                'type'  => 'date',
+            ];
+        }
+
+        $orderIds = $orders->pluck('id')->toArray();
+
+        // Paid renewals repeat their subscription's first order every term: fold them into it.
+        // Unpaid ones (pending, scheduled, failed) stay as their own rows with a badge.
+        $renewals = [];
+        foreach ($orders as $order) {
+            $isPaid = in_array($order->payment_status, ['paid', 'partially_refunded'], true);
+
+            if ($order->type === 'renewal' && $isPaid && in_array($order->parent_id, $orderIds)) {
+                if (!isset($renewals[$order->parent_id])) {
+                    // Orders are newest first, so the first renewal seen is the latest.
+                    $renewals[$order->parent_id] = ['count' => 0, 'latest' => $order];
+                }
+                $renewals[$order->parent_id]['count']++;
+            }
+        }
+
+        $items = [];
+        foreach ($orders as $order) {
+            if ($order->type === 'renewal' && isset($renewals[$order->parent_id]) && in_array($order->payment_status, ['paid', 'partially_refunded'], true)) {
+                continue;
             }
 
-            // Get FluentCart customer ID
-            $fluentCartCustomer = \FluentCart\App\Models\Customer::where('user_id', $wpUserId)->first();
-            if (!$fluentCartCustomer) {
-                return null;
+            $subscription = $order->subscriptions->first();
+            $renewal = isset($renewals[$order->id]) ? $renewals[$order->id] : null;
+            $lastPaidAt = $renewal ? $renewal['latest']->created_at : $order->created_at;
+
+            if ($subscription) {
+                $badge = [
+                    'text' => (string)$subscription->status,
+                    'type' => $subscription->status === 'active' ? 'success' : 'warning',
+                ];
+            } elseif ($order->total_refund) {
+                $badge = ['text' => __('Refunded', 'fluent-support'), 'type' => 'danger'];
+            } elseif ($order->payment_status !== 'paid') {
+                $badge = ['text' => (string)$order->payment_status, 'type' => 'warning'];
+            } else {
+                $badge = null;
             }
 
-            // Get licenses for this customer
-            $licenses = \FluentCartPro\App\Modules\Licensing\Models\License::where('customer_id', $fluentCartCustomer->id)
-                ->with(['product'])
-                ->orderByDesc('created_at')
-                ->get()
-                ->toArray();
-
-            if (empty($licenses)) {
-                return null;
+            $details = [];
+            if ($renewal) {
+                /* translators: %d: number of renewal payments */
+                $details[] = sprintf(_n('%d renewal', '%d renewals', $renewal['count'], 'fluent-support'), $renewal['count']);
+            }
+            if ($subscription && $subscription->status === 'active' && $subscription->next_billing_date) {
+                /* translators: %s: date */
+                $details[] = sprintf(__('Next renewal %s', 'fluent-support'), wp_date(get_option('date_format'), strtotime($subscription->next_billing_date . ' UTC')));
+            } elseif ($subscription && $subscription->expire_at && strtotime($subscription->expire_at . ' UTC') < time()) {
+                /* translators: %s: date */
+                $details[] = sprintf(__('Expired %s', 'fluent-support'), wp_date(get_option('date_format'), strtotime($subscription->expire_at . ' UTC')));
             }
 
-            $formattedLicenses = [];
-
-            foreach ($licenses as $license) {
-                // Get product name from the data structure
-                $productName = 'Unknown Product';
-                if (isset($license['product']['post_title'])) {
-                    $productName = $license['product']['post_title'];
+            foreach ($order->order_items as $orderItem) {
+                if ($orderItem->payment_type == 'signup_fee') {
+                    continue;
                 }
 
+                $variation = $orderItem->title !== $orderItem->post_title ? (string)$orderItem->title : '';
 
+                $items[] = [
+                    'title'     => (string)$orderItem->post_title,
+                    'subtitle'  => $variation
+                        ? sprintf(
+                            /* translators: 1: product variation, 2: order number */
+                            __('%1$s · #%2$s', 'fluent-support'),
+                            $variation,
+                            $order->invoice_no
+                        )
+                        : '#' . $order->invoice_no,
+                    'detail'    => implode(' · ', $details),
+                    'meta'      => self::gmtDateIso($lastPaidAt),
+                    'meta_type' => 'date',
+                    'url'       => URL::getDashboardUrl('orders/' . $order->id . '/view'),
+                    'badge'     => $badge,
+                ];
+            }
+        }
 
-                $status = $license['status'];
-                $expirationDate = $license['expiration_date'];
+        // Latest payment first, so a subscription that just renewed sits at the top.
+        usort($items, function ($a, $b) {
+            return strcmp((string)$b['meta'], (string)$a['meta']);
+        });
 
-                // Format expiration date for tooltip
-                $expirationTooltip = '';
-                if ($expirationDate) {
-                    $expirationTooltip = 'Expires: ' . gmdate('M d, Y', strtotime($expirationDate));
-                } else {
-                    $expirationTooltip = 'Expires: Lifetime';
+        return [
+            'stats'    => $stats,
+            'sections' => [
+                [
+                    'label' => __('Recent Purchases', 'fluent-support'),
+                    'items' => array_slice($items, 0, 10),
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Cents to a plain-text amount with the currency sign.
+     *
+     * @param int $cents
+     * @param string $currency
+     * @return string
+     */
+    private static function formatAmount($cents, $currency)
+    {
+        return html_entity_decode(wp_strip_all_tags((string)CartHelper::toDecimal((int)$cents, true, $currency ?: null)), ENT_QUOTES, 'UTF-8');
+    }
+
+    private function findCustomer($customer)
+    {
+        if (!empty($customer->email)) {
+            $cartCustomer = CartCustomer::query()->where('email', $customer->email)->first();
+            if ($cartCustomer) {
+                return $cartCustomer;
+            }
+        }
+
+        if (!empty($customer->user_id)) {
+            return CartCustomer::query()->where('user_id', $customer->user_id)->first();
+        }
+
+        return null;
+    }
+
+    /**
+     * Plain purchase data for MCP agents. Amounts are in the currency's major unit;
+     * dates are ISO 8601 UTC (FluentCart stores GMT).
+     *
+     * @param \FluentCart\Framework\Support\Collection $orders
+     * @return array
+     */
+    private function getMcpData($orders)
+    {
+        $mcpOrders = [];
+        $activeSubscriptions = 0;
+
+        // The server keeps 50 list items; send the latest 50.
+        foreach ($orders->take(50) as $order) {
+            $items = [];
+            foreach ($order->order_items as $orderItem) {
+                if ($orderItem->payment_type == 'signup_fee') {
+                    continue;
                 }
 
-                $formattedLicenses[] = [
-                    'id' => $license['id'],
-                    'product_name' => $productName,
-                    'status' => $status,
-                    'expiration_tooltip' => $expirationTooltip,
-                    'expiration_date' => $expirationDate
+                $items[] = [
+                    'product_id' => (int)$orderItem->post_id,
+                    'name'       => (string)$orderItem->post_title,
+                    'variation'  => (string)$orderItem->title,
+                    'qty'        => (int)$orderItem->quantity,
+                    'total'      => $this->toAmount($orderItem->line_total),
                 ];
             }
 
-            return $formattedLicenses;
-
-        } catch (\Exception $e) {
-            return null;
-        }
-    }
-
-    /**
-     * Determine the license type based on order item payment type
-     *
-     * @param \FluentCart\App\Models\OrderItem $item
-     * @return string|null
-     */
-    private function getLicenseType($item)
-    {
-        switch ($item->payment_type) {
-            case 'subscription':
-                // Return 'Subscription' for internal logic but don't display it as license type
-                return 'Subscription';
-            case 'payment':
-            default:
-                // Check if it's a lifetime license based on product name or other criteria
-                if (stripos($item->post_title, 'lifetime') !== false || stripos($item->title, 'lifetime') !== false) {
-                    return 'Lifetime License';
+            $subscriptions = [];
+            foreach ($order->subscriptions as $subscription) {
+                if ($subscription->status === 'active') {
+                    $activeSubscriptions++;
                 }
-                // Don't show license type for regular one-time purchases
-                return null;
+
+                $subscriptions[] = [
+                    'id'                => (int)$subscription->id,
+                    'name'              => (string)$subscription->item_name,
+                    'status'            => (string)$subscription->status,
+                    'billing_interval'  => (string)$subscription->billing_interval,
+                    'next_billing_date' => self::gmtDateIso($subscription->next_billing_date),
+                    'expire_at'         => self::gmtDateIso($subscription->expire_at),
+                ];
+            }
+
+            $mcpOrders[] = [
+                'id'             => (int)$order->id,
+                'number'         => (string)$order->invoice_no,
+                'status'         => (string)$order->status,
+                'payment_status' => (string)$order->payment_status,
+                'total'          => $this->toAmount($order->total_amount),
+                'paid'           => $this->toAmount($order->total_paid),
+                'refunded'       => $this->toAmount($order->total_refund),
+                'currency'       => (string)$order->currency,
+                'date'           => self::gmtDateIso($order->created_at),
+                'url'            => URL::getDashboardUrl('orders/' . $order->id . '/view'),
+                'items'          => $items,
+                'subscriptions'  => $subscriptions,
+            ];
         }
-    }
 
-    /**
-     * Determine the product status based on order status and payment type
-     *
-     * @param \FluentCart\App\Models\OrderItem $item
-     * @return string
-     */
-    private function getProductStatus($item)
-    {
-        $orderStatus = $item->order->status;
-
-        // Return 'canceled' for multiple statuses
-        if (in_array($orderStatus, ['canceled', 'failed'])) {
-            return 'canceled';
-        }
-
-        // Return default statuses
-        $statusMap = [
-            'completed' => 'completed',
-            'processing' => 'processing',
-            'on-hold' => 'on-hold'
+        $data = [
+            'total_orders'         => Order::query()->where('customer_id', $orders->first()->customer_id)->count(),
+            'active_subscriptions' => $activeSubscriptions,
+            'orders'               => $mcpOrders,
         ];
 
-        return $statusMap[$orderStatus] ?? 'pending'; // Default to 'pending' if not found
+        $licenses = $this->getMcpLicenses($orders->first()->customer_id);
+        if ($licenses) {
+            $data['licenses'] = $licenses;
+        }
+
+        return $data;
+    }
+
+    /**
+     * FluentCart Pro licenses, without the keys.
+     *
+     * @param int $customerId
+     * @return array
+     */
+    private function getMcpLicenses($customerId)
+    {
+        if (!class_exists('\FluentCartPro\App\Modules\Licensing\Models\License')) {
+            return [];
+        }
+
+        $licenses = \FluentCartPro\App\Modules\Licensing\Models\License::query()
+            ->where('customer_id', $customerId)
+            ->with(['product', 'variation'])
+            ->orderBy('id', 'DESC')
+            ->limit(50)
+            ->get();
+
+        $formatted = [];
+        foreach ($licenses as $license) {
+            $formatted[] = [
+                'id'               => (int)$license->id,
+                'product'          => $license->product ? (string)$license->product->post_title : '',
+                'variation'        => $license->variation ? (string)$license->variation->variation_title : '',
+                'status'           => (string)$license->status,
+                'is_expired'       => $license->isExpired(),
+                'expiration_date'  => self::gmtDateIso($license->expiration_date),
+                'activation_count' => (int)$license->activation_count,
+                'limit'            => $license->limit ? (int)$license->limit : 'unlimited',
+                'order_id'         => (int)$license->order_id,
+            ];
+        }
+
+        return $formatted;
+    }
+
+    // FluentCart stores amounts in cents, zero-decimal currencies too (see CartHelper::toDecimal()).
+    private function toAmount($cents)
+    {
+        return round((float)$cents / 100, CartHelper::shopConfig('is_zero_decimal') ? 0 : 2);
+    }
+
+    /**
+     * A GMT MySQL datetime as ISO 8601 UTC, or null.
+     *
+     * @param string|\DateTimeInterface|null $date
+     * @return string|null
+     */
+    private static function gmtDateIso($date)
+    {
+        if ($date instanceof \DateTimeInterface) {
+            $date = $date->format('Y-m-d H:i:s');
+        }
+
+        if (!$date || strpos((string)$date, '0000-00-00') === 0) {
+            return null;
+        }
+
+        $timestamp = strtotime($date . ' UTC');
+
+        return $timestamp ? gmdate('c', $timestamp) : null;
     }
 
     private function renderCustomerPortalInFluentCartDashboard()

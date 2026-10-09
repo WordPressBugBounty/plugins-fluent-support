@@ -3,11 +3,7 @@
 namespace FluentSupport\App\Modules\Reporting;
 
 /**
- * ReportingHelperTrait is act as helper of report
- * This will help to get frequency, several date format, get advanced or backdated date and other
- * @package FluentSupport\App\Modules\Reporting
- *
- * @version 1.0.0
+ * Date range, bucketing and formatting helpers for reports.
  */
 
 trait ReportingHelperTrait
@@ -44,8 +40,9 @@ trait ReportingHelperTrait
 
 
     /**
-     * getFrequency method will return the frequency
-     * this function get date from and date to as parameter and find the frequency and return
+     * Bucket size for the range: hourly for one day, daily up to 62 days,
+     * weekly up to 181, monthly beyond.
+     *
      * @param $from
      * @param $to
      * @return string
@@ -53,14 +50,12 @@ trait ReportingHelperTrait
     protected function getFrequency($from, $to)
     {
         $numDays = $to->diff($from)->format("%a");
-        //If number of days in the range is greater than 2 month and less than or equal to 3 months
         if($numDays <= 0) {
             return static::$hourly;
         }
         else if ($numDays > 62 && $numDays <= 181) {
             return static::$weekly;
         } else if ($numDays > 181) {
-            //Greater than 3 months
             return static::$monthly;
         }
 
@@ -68,7 +63,6 @@ trait ReportingHelperTrait
     }
 
     /**
-     * prepareSelect method will prepare the field to select
      * @param $frequency
      * @param string $dateField
      * @return array
@@ -118,7 +112,6 @@ trait ReportingHelperTrait
     }
 
     /**
-     * getGroupAndOrder method will return order by and group by value based on frequency
      * @param $frequency
      * @return string[]
      */

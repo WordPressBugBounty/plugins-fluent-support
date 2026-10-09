@@ -255,7 +255,7 @@ class Menu
         if (!defined('FLUENT_SUPPORT_PRO_DIR_FILE')) {
             $secondaryItems[] = [
                 'key'       => 'upgrade_to_pro',
-                'label'     => 'Upgrade to Pro',
+                'label'     => __('Upgrade to Pro', 'fluent-support'),
                 'permalink' => Helper::getUpgradeUrl('sidebar_cta')
             ];
         }
@@ -325,7 +325,7 @@ class Menu
             Vite::injectViteClient();
         }, 1);
 
-        wp_enqueue_script('dompurify', $assets . 'libs/purify/purify.min.js', [], '3.4.13');
+        wp_enqueue_script('dompurify', $assets . 'libs/purify/purify.min.js', [], '3.4.16');
 
         if (is_rtl()) {
             wp_enqueue_style('fluent_support_admin_app_rtl', $assets . 'admin/css/alpha-admin-rtl.css', [], FLUENT_SUPPORT_VERSION);
@@ -465,7 +465,8 @@ class Menu
             ],
             'notification_integrations'  => $integrationDrivers,
             'internal_notification_settings' => (new NotificationSettings())->get(false),
-            'server_time'                => gmdate('Y-m-d\TH:i:sP'),
+            // Site time, like every date the API sends; relative times compare the two.
+            'server_time'                => current_time('mysql'),
             'has_email_parser'           => defined('FLUENTSUPPORTPRO_PLUGIN_VERSION'),
             'ticket_tags'                => $tags,
             'i18n'                       => $i18ns,

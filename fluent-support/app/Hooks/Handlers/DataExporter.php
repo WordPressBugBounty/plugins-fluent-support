@@ -92,14 +92,14 @@ class DataExporter
         $permission = 'fst_view_all_reports';
 
         if ( ! isset($_REQUEST['_wpnonce']) || ! wp_verify_nonce(sanitize_text_field(wp_unslash($_REQUEST['_wpnonce'])), 'fluent-support') ) {
-            wp_die('Security check failed');
+            wp_die(esc_html__('Security check failed.', 'fluent-support'));
         }
 
         if ( PermissionManager::currentUserCan($permission) ) {
             return true;
         }
 
-        wp_die('You do not have permission');
+        wp_die(esc_html__('You do not have permission to export this data.', 'fluent-support'));
     }
 
 }

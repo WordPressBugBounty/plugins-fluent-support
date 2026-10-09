@@ -14,23 +14,21 @@ class HandleTelegramEvent
 
 
     /**
-     * handleEvent method is responsible for handling telegram events
+     * Reply to (and optionally close) a ticket from a Telegram bot message.
+     *
      * @param array $payload
      * @param string $token
-     * @return array
+     * @return array|false
      * @throws Exception
      */
     public function handleEvent ($payload, $token)
     {
 
-        // Check if user have the pro version installed or not
         $this->verifyProVersion();
 
-        // Check if the token is valid or not
         $this->validateToken($token);
 
         try {
-            // Build the response or throw error
             $responseData = $this->parseResponseData($payload);
 
         } catch (\Exception $exception) {
@@ -49,9 +47,8 @@ class HandleTelegramEvent
             return false;
         }
 
-        // The agent comes from the Telegram sender id, not a logged-in user, so check
-        // access explicitly: every mailbox notifies the same chat, and an agent excluded
-        // from a box must not reply to or close that box's tickets from here.
+        // The agent comes from the Telegram sender, not a logged-in user, and every
+        // mailbox posts to the same chat. Enforce mailbox restrictions here.
         if (!(new AgentTicketAccess())->canAccess($agent, $ticket)) {
             return false;
         }
@@ -63,7 +60,6 @@ class HandleTelegramEvent
         ];
 
         if(!empty($data['content'])) {
-            // Create the response
             (new ResponseService)->createResponse($data, $agent, $ticket);
         }
 
@@ -76,9 +72,8 @@ class HandleTelegramEvent
 
 
     /**
-     * verifyProVersion method will check if the pro version is installed or not
      * @throws Exception
-     * @return boolean | Exception
+     * @return bool
      */
     private function verifyProVersion ()
     {
@@ -90,10 +85,9 @@ class HandleTelegramEvent
     }
 
     /**
-     * validateToken method will check if the token is valid or not
      * @param string $token
      * @throws Exception
-     * @return boolean | Exception
+     * @return bool
      */
     private function validateToken ($token)
     {
@@ -104,8 +98,6 @@ class HandleTelegramEvent
     }
 
     /**
-     * parseResponseData method will parse the response data and return an array with
-     * response text and ticket id and agent id
      * @param array $payload
      * @throws Exception
      * @return array
@@ -116,7 +108,7 @@ class HandleTelegramEvent
 
         if ( is_wp_error( $responseData ) ) {
             /*
-             * Action on telegram payload error when replying ticket from telegram
+             * Fires when a Telegram reply payload can't be parsed.
              *
              * @since v1.0.0
              * @param array $responseData

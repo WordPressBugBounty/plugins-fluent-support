@@ -166,10 +166,7 @@ class FluentCli
     }
 
     /**
-     * Process the migration by fetching and importing tickets page by page.
-     *
-     * Supports both page-number pagination (Freshdesk) and cursor-based pagination
-     * (Zendesk) by carrying cursor/next_page_url forward from each response.
+     * Import tickets page by page until the provider reports no more.
      *
      * @param int    $startPage Page number to start from
      * @param string $provider  Handler name passed to MigratorService. Defaults to 'freshdesk'.
@@ -200,7 +197,7 @@ class FluentCli
                     break;
                 }
 
-                // Carry cursor/next_page_url forward for cursor-based providers (e.g. Zendesk)
+                // Cursor-based providers (Zendesk) need these carried into the next request.
                 if (array_key_exists('cursor', $result)) {
                     $query['cursor'] = $result['cursor'];
                 }

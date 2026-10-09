@@ -15,7 +15,6 @@ use Exception;
 class MailBoxService
 {
     /**
-     * This `getMailBoxes` method is used to get all mailboxes.
      * @return array
      */
     public function getMailBoxes ()
@@ -32,9 +31,10 @@ class MailBoxService
     }
 
     /**
-     * This `deleteMailBox` method is used to delete a mailbox.
-     * @param int $mailBoxId The id of the mailbox to be deleted.
-     * @param int $fallbackId The id of the fallback mailbox to be used.
+     * Delete a mailbox and move its tickets (and default flag) to the fallback.
+     *
+     * @param int $mailBoxId
+     * @param int $fallbackId
      * @return array
      */
     public function deleteMailBox($mailBoxId, $fallbackId )
@@ -46,14 +46,13 @@ class MailBoxService
         $box = MailBox::findOrFail($mailBoxId);
         $fallbackBox = MailBox::findOrFail($fallbackId);
 
-        // if the mailbox is default, then make the fallback mailbox default
         if($box->is_default == 'yes'){
             $fallbackBox->is_default = 'yes';
             $fallbackBox->save();
         }
 
         /*
-         * Action before delete a mailbox
+         * Fires before a mailbox is deleted.
          *
          * @since v1.0.0
          * @param object $box           Mailbox
@@ -65,11 +64,11 @@ class MailBoxService
 
         MailBox::where('id', $mailBoxId)->delete();
 
-        // let's transfer the tickets now
+        // Not a move — fluent_support/mailbox_deleted below is the event for this.
         Ticket::syncMailBoxId($mailBoxId, $fallbackId);
 
         /*
-         * Action on mailbox delete
+         * Fires after a mailbox is deleted.
          *
          * @since v1.0.0
          * @param integer $mailBoxId
@@ -83,7 +82,8 @@ class MailBoxService
     }
 
     /**
-     * This `moveTickets` method is used to move tickets from one mailbox to another.
+     * Move the selected tickets, or all of the mailbox's tickets, to $data['new_box_id'].
+     *
      * @param array $data
      * @param int $mailBoxId
      * @return array
@@ -96,7 +96,7 @@ class MailBoxService
         $oldBox = MailBox::findOrFail($mailBoxId);
 
         /**
-         * Action before tickets moved
+         * Fires before tickets move to another mailbox.
          * @since v1.5.7
          * @param array $data
          * @param object $oldBox Current mailbox
@@ -110,14 +110,13 @@ class MailBoxService
                     'mailbox_id' => $newBox->id
                 ]);
         } else {
-            // Move all ticket for the MailBox
             Ticket::where('mailbox_id', $mailBoxId)
                 ->update([
                     'mailbox_id' => $newBox->id
                 ]);
         }
         /**
-         * Action after tickets moved
+         * Fires after tickets move to another mailbox.
          * @since v1.5.7
          * @param array $data
          * @param object $oldBox Mailbox where selected tickets were moved from
@@ -132,7 +131,6 @@ class MailBoxService
     }
 
     /**
-     * This `setAsDefault` method will set a business box as default. Update is_default column to yes for the selected mailbox and no for others.
      * @param int $mailBoxId
      * @return array
      */
@@ -154,7 +152,6 @@ class MailBoxService
     }
 
     /**
-     * This `getEmailSetups` method is used to get the email setups
      * @param int $boxId
      * @return array
      */
@@ -177,9 +174,9 @@ class MailBoxService
     }
 
     /**
-     * This `saveEmailSettings` method is used to save the email settings for the mailbox
-     * @param object $request
+     * @param string $emailType
      * @param int $boxId
+     * @param array $data
      * @return array
      */
     public function saveEmailSettings ($emailType, $boxId, $data )
@@ -198,7 +195,6 @@ class MailBoxService
     }
 
     /**
-     * This `getTickets` method is used to get the tickets for the given mailbox
      * @param array $filters
      * @param int $boxId
      * @return array
@@ -242,6 +238,12 @@ class MailBoxService
         }
         $ticketIDs = $data['ticket_ids'];
         $newMailBoxId = (int)$data['new_box_id'];
+
+        // Current-user mailbox access is checked by callers that act on behalf
+        // of the logged-in user (MailBoxController::moveTickets). This service
+        // is also called by Pro workflows and MCP, which run on behalf of an
+        // automation/agent-tool call rather than the current browser session,
+        // and already enforce their own access checks before calling here.
 
         foreach ($ticketIDs as $ticketID) {
             $ticket = Ticket::findOrFail($ticketID);

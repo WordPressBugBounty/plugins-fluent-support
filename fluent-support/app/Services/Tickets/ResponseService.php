@@ -2,6 +2,7 @@
 
 namespace FluentSupport\App\Services\Tickets;
 
+use FluentSupport\App\Models\Agent;
 use FluentSupport\App\Models\Attachment;
 use FluentSupport\App\Models\Conversation;
 use FluentSupport\App\Services\Helper;
@@ -11,10 +12,12 @@ use FluentSupport\Framework\Support\Arr;
 class ResponseService
 {
     /**
-     * createResponse method is responsible for create responses to ticket by agent or customer
-     * @param $data
-     * @param $person
-     * @param $ticket
+     * Add an agent or customer response to a ticket.
+     *
+     * @param array $data
+     * @param \FluentSupport\App\Models\Person $person
+     * @param \FluentSupport\App\Models\Ticket $ticket
+     * @param bool $silently Skip the assignment/response/close hooks.
      * @return array|false
      */
     public function createResponse($data, $person, $ticket, $silently = false)
@@ -26,7 +29,6 @@ class ResponseService
         $cc_emails = Arr::get($data, 'cc_emails', []);
 
         $informationalReply = Arr::get($data, 'informational_reply', false);
-        // Adding support for shortcode in agent response
         if ($person->person_type == 'agent') {
             $data['content'] = apply_filters('fluent_support/parse_smartcode_data', $data['content'], [
                 'customer' => $ticket->customer,
@@ -34,17 +36,10 @@ class ResponseService
             ]);
         }
 
-        if ($person->person_type == 'agent' && Arr::get($data, 'conversation_type', 'response') == 'response') {
-            $data['content'] = $this->maybeAppendSignature($data['content'], $person);
-        }
-
         $convoType = Arr::get($data, 'conversation_type', 'response');
 
-        // Request input is unslashed once at the boundary (the framework Request
-        // cleaner for web requests, WP core for REST params), and API, MCP and
-        // webhook callers pass decoded JSON that was never slashed. Sanitize only:
-        // unslashing again would strip literal backslashes out of Windows paths,
-        // regexes, JSON and shell snippets.
+        // Input is already unslashed (or was never slashed, for API/MCP callers).
+        // Don't unslash again or literal backslashes are lost.
         $content = wp_kses_post($data['content']);
         $resetWaitingSince = apply_filters('fluent_support/reset_waiting_since', true, $content);
         $content = apply_filters('fluent_support/response_content_before_use_anywhere', $content);
@@ -66,10 +61,9 @@ class ResponseService
         $createdResponse = \FluentSupport\App\Models\Conversation::create($response);
 
         if (!empty($cc_emails)) {
-            //Store cc emails in meta settings for the response
             $createdResponse->updateSettingsValue('cc_email', $cc_emails);
 
-            //Store all the carbon copy customers under the ticket
+            // Keep a running list of every CC'd address on the ticket.
             $existingCcEmails = $ticket->getSettingsValue('all_cc_email', []);
             $newData = array_merge($existingCcEmails, $cc_emails);
             $ticket->updateSettingsValue('all_cc_email', array_unique($newData));
@@ -144,7 +138,7 @@ class ResponseService
 
         Helper::tempImageMoveUploadDir($ticket->id, 'conversation', $createdResponse->id, $person->id);
 
-        //If file upload failed to local during create response
+        // Finalize files uploaded ahead of the response (status in-active).
         if ($attachmentHashes = Arr::get($data, 'attachments', [])) {
             $attachments = Attachment::where('ticket_id', $ticket->id)
                 ->whereIn('file_hash', $attachmentHashes)
@@ -177,31 +171,66 @@ class ResponseService
         }
 
         if ($silently) {
+            // The caller fires the hooks itself (fireResponseHooks()), e.g. after
+            // its transaction commits; 'closed' / 'agent_added' tell it what happened.
             return [
-                'response'    => $createdResponse,
-                'ticket'      => $ticket,
-                'update_data' => $updateData
+                'response'          => $createdResponse,
+                'ticket'            => $ticket,
+                'update_data'       => $updateData,
+                'closed'            => $closed,
+                'agent_added'       => $agentAdded,
+                'previous_agent_id' => $previousAgentId,
             ];
         }
+
+        $updateData = $this->fireResponseHooks($createdResponse, $ticket, $person, $closed, $agentAdded, $previousAgentId, $updateData);
+
+        return [
+            'response'    => $createdResponse,
+            'ticket'      => $ticket,
+            'update_data' => $updateData
+        ];
+    }
+
+    /**
+     * Fire the hooks createResponse() fires after a response is stored.
+     *
+     * Split out so a caller that wrapped createResponse(..., $silently = true) in
+     * a transaction can fire them once the rows are committed: the customer
+     * email must not leave for a reply that is about to be rolled back.
+     *
+     * @param Conversation $createdResponse
+     * @param \FluentSupport\App\Models\Ticket $ticket
+     * @param \FluentSupport\App\Models\Person $person
+     * @param bool $closed The response closed the ticket.
+     * @param bool $agentAdded The response assigned the ticket to $person.
+     * @param int $previousAgentId
+     * @param array $updateData
+     * @return array $updateData, with 'agent' when the assignment hook fired.
+     */
+    public function fireResponseHooks($createdResponse, $ticket, $person, $closed, $agentAdded = false, $previousAgentId = 0, $updateData = [])
+    {
+        $convoType = $createdResponse->conversation_type;
 
         if ($agentAdded) {
             $assigner = Helper::getCurrentAgent();
             $ticket->load('agent');
 
             /*
-             * Action on ticket assign to an agent
+             * Fires when a ticket is assigned to an agent.
              *
              * @since v1.0.0
              * @param object $person
              * @param object $ticket
              * @param object $assigner
+             * @param int $previousAgentId
              */
             do_action('fluent_support/agent_assigned_to_ticket', $person, $ticket, $assigner, $previousAgentId);
             $updateData['agent'] = $ticket->agent;
         }
 
         /*
-         * Action on conversation
+         * Fires after a response or note is added.
          *
          * @since v1.0.0
          * @param string $convoType
@@ -215,7 +244,7 @@ class ResponseService
 
         if ($closed) {
             /*
-             * Action on ticket close
+             * Fires when a ticket is closed.
              *
              * @since v1.0.0
              * @param object $ticket
@@ -224,7 +253,7 @@ class ResponseService
             do_action('fluent_support/ticket_closed', $ticket, $person);
 
             /*
-             * Action on ticket close
+             * Fires when a ticket is closed, per closer type.
              *
              * @since v1.0.0
              * @param string $personType
@@ -234,26 +263,84 @@ class ResponseService
             do_action('fluent_support/ticket_closed_by_' . $person->person_type, $ticket, $person);
         }
 
-        return [
-            'response'    => $createdResponse,
-            'ticket'      => $ticket,
-            'update_data' => $updateData
-        ];
+        return $updateData;
     }
 
-    public function maybeAppendSignature($content, $person)
+    /**
+     * Publish a draft reply: it becomes a sent response and the customer is notified.
+     * Shared by the admin "Approve" action and MCP's publish-draft-reply.
+     *
+     * @param \FluentSupport\App\Models\Ticket $ticket
+     * @param \FluentSupport\App\Models\Conversation $response The draft.
+     * @param \FluentSupport\App\Models\Person $person The agent publishing it.
+     * @param string $content Final content, already sanitized.
+     * @return \FluentSupport\App\Models\Conversation
+     */
+    public function publishDraft($ticket, $response, $person, $content)
     {
-        if ($person->getMeta('agent_signature_enabled', 'no') !== 'yes') {
-            return $content;
+        $resetWaitingSince = apply_filters('fluent_support/reset_waiting_since', true, $content);
+
+        $response->content = $content;
+        $response->conversation_type = 'response';
+        $response->created_at = current_time('mysql');
+        $response->save();
+
+        if ($person->person_type == 'agent' && $ticket->status == 'new') {
+            $ticket->status = 'active';
+            if ($ticket->created_at) {
+                $ticket->first_response_time = strtotime(current_time('mysql')) - strtotime($ticket->created_at);
+            } else {
+                $ticket->first_response_time = 300;
+            }
         }
 
-        $signature = $person->getMeta('agent_signature', '');
-        $hasText = !empty(trim(strip_tags($signature)));
-        $hasImage = (bool) preg_match('/<img[\s>]/i', $signature);
-        if (!$hasText && !$hasImage) {
+        if ($resetWaitingSince) {
+            $ticket->last_agent_response = current_time('mysql');
+            $ticket->waiting_since = current_time('mysql');
+        }
+
+        $ticket->response_count += 1;
+        $ticket->save();
+
+        $author = $response->person_id ? Agent::find($response->person_id) : null;
+        $sender = $author ?: $person;
+
+        do_action('fluent_support/response_added_by_' . $sender->person_type, $response, $ticket, $sender);
+
+        return $response;
+    }
+
+    /**
+     * @deprecated 2.4.1 Replies no longer carry the signature. Email templates add it
+     *             with {{agent.signature}}, so the template decides the sign-off.
+     */
+    public function maybeAppendSignature($content, $person)
+    {
+        $signature = self::getAppendedSignature($person);
+
+        if ($signature === '') {
             return $content;
         }
 
         return $content . '<div class="fs_agent_signature">' . $signature . '</div>';
+    }
+
+    /**
+     * The signature appended to this agent's replies, or '' when none is.
+     *
+     * @param \FluentSupport\App\Models\Person $person
+     * @return string HTML
+     */
+    public static function getAppendedSignature($person)
+    {
+        if (!$person || $person->getMeta('agent_signature_enabled', 'no') !== 'yes') {
+            return '';
+        }
+
+        $signature = (string) $person->getMeta('agent_signature', '');
+        $hasText = !empty(trim(strip_tags($signature)));
+        $hasImage = (bool) preg_match('/<img[\s>]/i', $signature);
+
+        return ($hasText || $hasImage) ? $signature : '';
     }
 }

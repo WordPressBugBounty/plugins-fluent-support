@@ -4,17 +4,18 @@ namespace FluentSupport\App\Models\Traits;
 
 use Exception;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Models\Conversation;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Support\Arr;
 use FluentSupport\App\Services\ProfileInfoService;
+use FluentSupport\App\Services\Tickets\AgentTicketAccess;
+use FluentSupport\App\Services\Tickets\TicketService;
 
 trait CustomerTrait
 {
     /**
-     * Identity columns that must never be mass-assigned on update.
-     *
-     * On create these are forced by the model's `creating` hook, but `update()`
-     * bypasses that hook, so they have to be filtered out here instead.
+     * Identity columns that must never be mass-assigned on update. The
+     * `creating` hook sets them on create, but update() bypasses it.
      *
      * @var array
      */
@@ -25,34 +26,22 @@ trait CustomerTrait
     ];
 
     /**
-     * Whether this customer is barred from support altogether.
-     *
-     * Status is read as an allow list rather than a test for 'inactive'. The
-     * codebase previously mixed `!== 'active'` and `== 'inactive'` across eight
-     * call sites, so a status added later would have blocked some paths and
-     * silently passed others. With an allow list, any new status blocks
-     * everywhere until it is explicitly permitted.
+     * Whether this customer is barred from support altogether. Only 'active'
+     * is allowed, so any new status blocks until explicitly permitted.
      *
      * @return bool
      */
     public function isBlocked()
     {
-        // Some imported rows carry an empty status. The column default is
-        // 'active', so read empty the same way instead of locking them out.
+        // Some imported rows have an empty status. Treat it as the column default.
         $status = $this->status ?: 'active';
 
         return $status !== 'active';
     }
 
     /**
-     * Records that no WordPress account is linked to.
-     *
-     * Asked in several places -- adopting records at registration, finding the
-     * records an address change stranded -- so the definition lives here rather
-     * than being spelled out at each call site. Unlinked reads as NULL or 0:
-     * the column is nullable, but data assembled from an integration can carry
-     * a zero, and a record that answered "unlinked" in one place and "linked"
-     * in another is how identity bugs start.
+     * Records that no WordPress account is linked to. Integrations can store
+     * 0 instead of NULL, so both count as unlinked.
      *
      * @param \FluentSupport\Framework\Database\Orm\Builder $query
      * @return \FluentSupport\Framework\Database\Orm\Builder
@@ -86,13 +75,9 @@ trait CustomerTrait
     }
 
     /**
-     * Whether Fluent Support may send this customer a notification.
-     *
-     * Deliberately a separate question from portal access even though both
-     * currently reduce to the same status check. Reaching the portal is about
-     * who is asking; sending mail is about whether the address on file is one
-     * we should be writing to. An email verification policy would change this
-     * one without touching the other.
+     * Whether Fluent Support may send this customer a notification. Same check
+     * as portal access for now, kept separate so an email verification policy
+     * can change one without the other.
      *
      * @return bool
      */
@@ -102,7 +87,6 @@ trait CustomerTrait
     }
 
     /**
-     * This getCustomers method will return all customers
      * @param string $search
      * @param string $status
      * @return object
@@ -242,10 +226,10 @@ trait CustomerTrait
 
             foreach ($addressFields as $key => $field) {
                 if (isset($field['type']) && $field['type'] === 'country-selector') {
-                    continue; // Skip conversion for country-selector
+                    continue;
                 }
 
-                //To create a custom field using _formBuilder.vue, the 'type' should be 'input-text', and the 'data_type' may vary, such as (text, number, date...).
+                // _formBuilder.vue renders custom fields as 'input-text' with the real type in data_type.
                 $addressFields[$key]['data_type'] = $addressFields[$key]['type'];
                 $addressFields[$key]['type'] = 'input-text';
             }
@@ -264,7 +248,8 @@ trait CustomerTrait
     }
 
     /**
-     * This `findUserInWPAndMakeCustomer` method will find customer in WP Users and make it as a customer
+     * Create a customer from the WP user with this email.
+     *
      * @param string $search
      * @return object
      */
@@ -288,7 +273,8 @@ trait CustomerTrait
     }
 
     /**
-     * This `findInCrmAndMakeCustomer` method will find customer in Fluent CRM and make it as a customer
+     * Create a customer from the FluentCRM contact with this email.
+     *
      * @param string $search
      * @return object
      */
@@ -307,7 +293,6 @@ trait CustomerTrait
     }
 
     /**
-     * This getCustomer method will return a single customer
      * @param int $id
      * @param array $with
      * @return object
@@ -329,7 +314,6 @@ trait CustomerTrait
     }
 
     /**
-     * This createCustomer method will create a new customer
      * @param array $data
      * @return object
      */
@@ -337,6 +321,10 @@ trait CustomerTrait
     public function createCustomer($data)
     {
         $data = Arr::only($data, $this->getFillable());
+
+        // Link a WP user only through the email, never a client user_id, or a new
+        // record could become another account's portal identity.
+        unset($data['user_id']);
 
         $user = get_user_by('email', $data['email']);
 
@@ -354,7 +342,6 @@ trait CustomerTrait
     }
 
     /**
-     * This updateCustomer method will update a customer
      * @since 1.5.7
      * @param int $customerId
      * @param array $data
@@ -363,8 +350,7 @@ trait CustomerTrait
 
     public function updateCustomer($customerId, $data)
     {
-        $customFieldsKeys = apply_filters('fluent_support/custom_registration_form_fields_key', Helper::getBusinessSettings('custom_registration_form_field'));
-        $customFieldsKeys = is_array($customFieldsKeys) ? $customFieldsKeys : [];
+        $customFieldsKeys = Helper::getCustomRegistrationFieldKeys();
         $customFormValue = Arr::only($data, $customFieldsKeys);
 
         $data = $this->takeValidKeysForUpdate($data);
@@ -383,18 +369,15 @@ trait CustomerTrait
         $user = get_user_by('email', $data['email']);
 
         if ($user && !empty($customFieldsKeys)) {
-            // Never trust the submitted email to pick the account: an email edit
-            // must not silently re-bind this record to whoever owns that address.
+            // The submitted email alone must not re-bind this record to the account that owns it.
             $linkedUserId = $this->resolveUserLinkage($customer, (int) $user->ID);
 
             if ($linkedUserId) {
                 $data['user_id'] = $linkedUserId;
 
-                //Update Custom field data for user
                 foreach ($customFieldsKeys as $key) {
-                    if (isset($customFormValue[$key])) {
-                        $fieldValue = $customFormValue[$key];
-                        update_user_meta($linkedUserId, $key, $fieldValue);
+                    if (isset($customFormValue[$key]) && is_scalar($customFormValue[$key])) {
+                        update_user_meta($linkedUserId, $key, sanitize_text_field($customFormValue[$key]));
                     }
                 }
             }
@@ -406,15 +389,8 @@ trait CustomerTrait
 
         $updated = static::findOrFail($customerId);
 
-        // An agent moving the address has the same consequence as any other
-        // proven move, and this was the one path that skipped it. Signed ticket
-        // links already delivered to the previous inbox keep authorising read,
-        // reply, close and reopen until the hash they carry stops matching, so
-        // correcting a customer's address left whoever holds the old inbox with
-        // working access to every one of their tickets.
-        //
-        // The update above is a query-builder write, which fires no model
-        // events, so this cannot be left to Ticket::updating either.
+        // Revoke signed ticket links sent to the old address. The update above
+        // is a query-builder write and fires no model events, so do it here.
         if (strtolower(trim($previousEmail)) !== strtolower(trim((string) $updated->email))) {
             ProfileInfoService::onProvenEmailChange($updated, $previousEmail, 'agent');
         }
@@ -423,7 +399,8 @@ trait CustomerTrait
     }
 
     /**
-     * deleteCustomer method will delete a customer and all tickets by that customer
+     * Delete a customer and all their tickets.
+     *
      * @since 1.5.7
      * @param int $customerId
      * @return array
@@ -431,15 +408,7 @@ trait CustomerTrait
 
     public function deleteCustomer($customerId)
     {
-        $customer = static::findOrFail($customerId);
-
-        $tickets = Ticket::where('customer_id', $customer->id)->get();
-
-        foreach ($tickets as $ticket) {
-            $ticket->deleteTicket();
-        }
-
-        $customer->delete();
+        $this->deleteWithTickets(static::findOrFail($customerId));
 
         return [
             'message' => __('Customer Deleted Successfully', 'fluent-support')
@@ -447,7 +416,24 @@ trait CustomerTrait
     }
 
     /**
-     * bulkDeleteCustomers method will delete multiple customers and all their tickets
+     * Delete a customer after their tickets. Tickets go through TicketService
+     * so `fluent_support/ticket_deleted` fires, as for any other ticket delete.
+     *
+     * @param \FluentSupport\App\Models\Customer $customer
+     * @return void
+     */
+    protected function deleteWithTickets($customer)
+    {
+        $ticketService = new TicketService();
+
+        foreach (Ticket::where('customer_id', $customer->id)->get() as $ticket) {
+            $ticketService->deleteTicket($ticket);
+        }
+
+        $customer->delete();
+    }
+
+    /**
      * @since 1.9.3
      * @param array $customerIds
      * @return array
@@ -465,15 +451,7 @@ trait CustomerTrait
 
         foreach ($customerIds as $customerId) {
             try {
-                $customer = static::findOrFail($customerId);
-
-                $tickets = Ticket::where('customer_id', $customer->id)->get();
-
-                foreach ($tickets as $ticket) {
-                    $ticket->deleteTicket();
-                }
-
-                $customer->delete();
+                $this->deleteWithTickets(static::findOrFail($customerId));
                 $deletedCount++;
 
             } catch (\Exception $e) {
@@ -483,9 +461,9 @@ trait CustomerTrait
         }
 
         if ($deletedCount > 0) {
-            /* translators: %1$d: number of customers deleted */
             $message = $deletedCount === 1
                 ? __('Customer deleted successfully', 'fluent-support')
+                /* translators: %1$d: number of customers deleted */
                 : sprintf(__('%1$d customers deleted successfully', 'fluent-support'), $deletedCount);
         } else {
             $message = __('No customers were deleted', 'fluent-support');
@@ -505,18 +483,45 @@ trait CustomerTrait
     }
 
     /**
-     * This attachCustomersMetaData method will attach meta data to customers
+     * Attach ticket/response counts and profile link.
+     *
      * @since 1.5.7
      * @param object $customers
      * @return object
      */
     private function attachCustomersMetaData($customers)
     {
+        $customerIds = [];
         foreach ($customers as $customer) {
-            $customer->total_tickets = $customer->getTicketCounts();
-            $customer->total_responses = $customer->getResponseCounts();
+            $customerIds[] = $customer->id;
+        }
+
+        $ticketCounts = [];
+        $responseCounts = [];
+
+        if ($customerIds) {
+            // Count only tickets the current agent may open.
+            $access = new AgentTicketAccess();
+
+            $ticketsQuery = Ticket::select('customer_id')
+                ->selectRaw('COUNT(*) as total')
+                ->whereIn('customer_id', $customerIds)
+                ->groupBy('customer_id');
+            $access->applyAccessScope($ticketsQuery);
+            $ticketCounts = $ticketsQuery->pluck('total', 'customer_id')->all();
+
+            $responsesQuery = Conversation::select('person_id')
+                ->selectRaw('COUNT(*) as total')
+                ->whereIn('person_id', $customerIds)
+                ->groupBy('person_id');
+            $access->applyAccessScopeViaTicket($responsesQuery);
+            $responseCounts = $responsesQuery->pluck('total', 'person_id')->all();
+        }
+
+        foreach ($customers as $customer) {
+            $customer->total_tickets = (int) Arr::get($ticketCounts, $customer->id, 0);
+            $customer->total_responses = (int) Arr::get($responseCounts, $customer->id, 0);
             if ($customer->user_id) {
-                //Get profile link, if they are WP user
                 $customer->user_profile = admin_url('user-edit.php?user_id=' . $customer->user_id);
             }
         }
@@ -525,7 +530,6 @@ trait CustomerTrait
     }
 
     /**
-     * This getCustomerAdditionalData method will return additional data for a customer
      * @since 1.5.7
      * @param array $with
      * @param object $customer
@@ -539,7 +543,7 @@ trait CustomerTrait
 
         $userMetaData = get_user_meta($customer['user_id']);
 
-        //Custom field data from wp user_meta
+        // Custom field values live in WP user meta
         foreach ($customFieldKeys as $fieldKey) {
             if (isset($userMetaData[$fieldKey][0])) {
                 $customer[$fieldKey] = $userMetaData[$fieldKey][0];
@@ -558,8 +562,13 @@ trait CustomerTrait
              */
             $limit = apply_filters('fluent_support/customer_page_ticket_widgets_limit', 20);
 
-            $data['tickets'] = Ticket::select(['id', 'title', 'status', 'customer_id', 'created_at'])
-                ->where('customer_id', $customer->id)
+            $ticketsQuery = Ticket::select(['id', 'title', 'status', 'customer_id', 'created_at'])
+                ->where('customer_id', $customer->id);
+
+            // Only list tickets this agent may open (visibility + mailbox restrictions).
+            (new AgentTicketAccess())->applyAccessScope($ticketsQuery);
+
+            $data['tickets'] = $ticketsQuery
                 ->latest('id')
                 ->limit($limit)
                 ->get();
@@ -573,7 +582,8 @@ trait CustomerTrait
     }
 
     /**
-     * This customerExists method will check if customer exists
+     * Another customer with this email, or false.
+     *
      * @since 1.5.7
      * @param int $customerId
      * @param string $email
@@ -591,14 +601,10 @@ trait CustomerTrait
 
 
     /**
-     * Decide which WordPress account this customer record may be linked to.
-     *
-     * Binding a support record to a WP account is an identity change: the portal
-     * resolves the logged-in customer by `user_id` (see Helper::getCurrentCustomer),
-     * so a re-bind hands this record's tickets to the newly bound account. It is
-     * therefore restricted to administrators and refused when the account already
-     * belongs to another customer. When a re-bind is not allowed the existing
-     * linkage is kept, so ordinary email corrections still go through.
+     * Which WP account this customer may be linked to. The portal resolves
+     * customers by user_id, so re-binding hands over their tickets. Only admins
+     * may re-bind, and not to an account another customer already owns.
+     * Otherwise the existing link is kept.
      *
      * @param object $customer
      * @param int $targetUserId WP user matching the submitted email
@@ -608,7 +614,6 @@ trait CustomerTrait
     {
         $currentUserId = (int) $customer->user_id;
 
-        // Already linked to this account, nothing to authorize.
         if ($targetUserId === $currentUserId) {
             return $currentUserId;
         }
@@ -617,7 +622,6 @@ trait CustomerTrait
             return $currentUserId;
         }
 
-        // Conflict: that account is already bound to a different customer record.
         $alreadyLinked = static::where('id', '!=', $customer->id)
             ->where('user_id', $targetUserId)
             ->first();
@@ -630,15 +634,12 @@ trait CustomerTrait
     }
 
     /**
-     * This takeValidKeysForUpdate method will take valid keys data for update
      * @since 1.5.7
      * @param array $data
      * @return array
      */
     private function takeValidKeysForUpdate($data)
     {
-        // $fillable is a numerically indexed list, so the immutable columns are
-        // values rather than keys and have to be removed with array_diff().
         $validKeys = array_diff($this->getFillable(), self::$immutableUpdateKeys);
 
         return Arr::only($data, $validKeys);

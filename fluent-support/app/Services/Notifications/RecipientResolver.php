@@ -30,7 +30,7 @@ class RecipientResolver
     }
 
     /**
-     * Resolve a ticket's assigned agent, optionally excluding the actor.
+     * The ticket's assigned agent, unless that agent is $excludePersonId.
      *
      * @param \FluentSupport\App\Models\Ticket $ticket
      * @param int|null $excludePersonId
@@ -52,7 +52,7 @@ class RecipientResolver
     }
 
     /**
-     * Normalize recipient person IDs for notification fanout.
+     * Unique person IDs from $recipients, minus $excludePersonId.
      *
      * @param iterable $recipients
      * @param int|null $excludePersonId

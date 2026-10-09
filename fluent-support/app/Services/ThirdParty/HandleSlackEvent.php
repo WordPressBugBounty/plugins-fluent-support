@@ -10,7 +10,6 @@ class HandleSlackEvent
 {
 
     /**
-     * handleEvent method is responsible for handling slack events
      * @param string $token
      * @return bool
      * @throws Exception
@@ -29,9 +28,8 @@ class HandleSlackEvent
 
 
     /**
-     * verifyProVersion method will check if the pro version is installed or not
      * @throws Exception
-     * @return boolean | Exception
+     * @return bool
      */
     private function verifyProVersion ()
     {
@@ -43,10 +41,9 @@ class HandleSlackEvent
     }
 
     /**
-     * validateToken method will check if the token is valid or not
      * @param string $token
      * @throws Exception
-     * @return boolean | Exception
+     * @return bool
      */
     private function validateToken ($token)
     {

@@ -10,21 +10,16 @@ use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Support\Arr;
 
 /**
- * CustomerController class for REST API
- * This class is responsible for getting data for all request related to customer
- * @package FluentSupport\App\Http\Controllers
- *
- * @version 1.0.0
+ * Customer endpoints.
  */
 class CustomerController extends Controller
 {
     /**
-     * Maximum number of customers accepted by a single bulk-delete request.
+     * Each id cascades into tickets, conversations and attachments, so the batch is capped.
      */
     const BULK_DELETE_LIMIT = 100;
 
     /**
-     * index method will return the list of customers
      * @param Request $request
      * @param Customer $customer
      * @return array
@@ -46,11 +41,11 @@ class CustomerController extends Controller
 
 
     /**
-     * getCustomer method will return individual customer information by customer id
-     * This function will also get information about extra widgets, tickets and Fluent CRM
+     * `with` can add widgets, tickets and FluentCRM data.
+     *
      * @param Request $request
      * @param Customer $customer
-     * @param $customer_id
+     * @param int $customer_id
      * @return array
      */
     public function getCustomer(Request $request, Customer $customer, $customer_id)
@@ -62,7 +57,6 @@ class CustomerController extends Controller
     }
 
     /**
-     * Create method will create new customer
      * @param Request $request
      * @param Customer $customer
      * @return array
@@ -70,7 +64,14 @@ class CustomerController extends Controller
      */
     public function create(Request $request, Customer $customer)
     {
-        // Define expected fields with their sanitizers
+        // The WordPress user is linked through the email only, so a client user_id could
+        // otherwise make the new record another account's portal identity.
+        if ($request->get('user_id')) {
+            return $this->sendError([
+                'message' => __('user_id is not accepted when creating a customer. The WordPress user is linked by the customer email.', 'fluent-support')
+            ], 422);
+        }
+
         $fields = [
             'id' => 'intval',
             'customer_id' => 'intval',
@@ -83,7 +84,6 @@ class CustomerController extends Controller
             'first_name' => 'sanitize_text_field',
             'last_name' => 'sanitize_text_field',
             'title' => 'sanitize_text_field',
-            'user_id' => 'intval',
             'remote_uid' => 'sanitize_text_field',
             'status' => 'sanitize_text_field',
             'address_line_1' => 'sanitize_textarea_field',
@@ -104,7 +104,6 @@ class CustomerController extends Controller
             'first_name' => 'required',
             'last_name' => 'nullable|string',
             'title' => 'nullable|string',
-            'user_id' => 'nullable|integer',
             'remote_uid' => 'nullable|string',
             'status' => 'nullable|string',
             'address_line_1' => 'nullable|string',
@@ -125,16 +124,14 @@ class CustomerController extends Controller
     }
 
     /**
-     * update method will update existing customer by customer id
      * @param Request $request
      * @param Customer $customer
-     * @param $customerId
+     * @param int $customer_id
      * @return array
      * @throws \FluentSupport\Framework\Validator\ValidationException
      */
     public function update(Request $request, Customer $customer, $customer_id)
     {
-        // Sanitize only allowed fields and also sanitize any extra fields from hooks
         $fields = [
             'id' => 'intval',
             'customer_id' => 'intval',
@@ -200,10 +197,11 @@ class CustomerController extends Controller
     }
 
     /**
-     * delete method will delete a customer and all tickets by that customer
+     * Also deletes the customer's tickets.
+     *
      * @param Request $request
      * @param Customer $customer
-     * @param int $customerId
+     * @param int $customer_id
      * @return array
      */
     public function delete(Request $request, Customer $customer, $customer_id)
@@ -212,26 +210,23 @@ class CustomerController extends Controller
     }
 
     /**
-     * bulkDelete method will delete multiple customers and all their tickets
+     * Also deletes the customers' tickets.
+     *
      * @param Request $request
      * @param Customer $customer
      * @return array
      */
     public function bulkDelete(Request $request, Customer $customer)
     {
-        // Get and sanitize customer_ids before validation
         $customerIds = $request->get('customer_ids', []);
         $customerIds = is_array($customerIds) ? array_map('intval', $customerIds) : [];
 
-        // Filter out any zero values (from invalid input)
         $customerIds = array_filter($customerIds, function ($id) {
             return $id > 0;
         });
 
         $customerIds = array_values(array_unique($customerIds));
 
-        // Each id fans out into a full cascade delete (tickets, conversations,
-        // attachments), so an unbounded batch means an unbounded request.
         $this->validate(['customer_ids' => $customerIds], [
             'customer_ids' => 'required|array|min:1|max:' . self::BULK_DELETE_LIMIT,
             'customer_ids.*' => 'required|integer|exists:fs_persons,id'
@@ -241,9 +236,8 @@ class CustomerController extends Controller
     }
 
     /**
-     * addOrUpdateProfileImage method will update a customer avatar
-     * For a successful upload it's required to send file object, customer id and the user type(customer)
      * @param Request $request
+     * @param AvatarUploder $avatarUploder
      * @return array
      */
     public function addOrUpdateProfileImage(Request $request, AvatarUploder $avatarUploder)
@@ -260,12 +254,9 @@ class CustomerController extends Controller
     }
 
     /**
-     * resetAvatar method will restore a customer avatar
-     * For a successful upload it's required to send file object, customer id and the user type(customer)
+     * No Customer type-hint: route-model binding runs before the policy, which would
+     * let unauthenticated callers probe customer IDs. Resolve after auth.
      *
-     * No Customer type-hint here: route-model binding resolves inside the
-     * permission callback, before any policy runs, which lets unauthenticated
-     * callers probe customer ID existence (FS-PERM-001). Resolve after auth.
      * @param int|string $customer
      * @return array
      */
@@ -289,9 +280,8 @@ class CustomerController extends Controller
     {
         $search = trim($request->getSafe('search', 'sanitize_text_field'));
 
-        // '*' is a WP_User_Query wildcard and survives sanitize_text_field, so a
-        // lone '*' would list every user on the site. Stripping it leaves
-        // WP_User_Query doing an exact match.
+        // '*' is a WP_User_Query wildcard that survives sanitize_text_field.
+        // A lone '*' would list every user.
         $search = trim(str_replace('*', '', $search));
 
         if (!$search) {
@@ -302,8 +292,7 @@ class CustomerController extends Controller
 
         $isEmail = is_email($search);
 
-        // Require a meaningful prefix so the endpoint can't be walked one letter
-        // at a time. Emails are matched exactly, so they need no minimum.
+        // Stops walking the list one letter at a time. Emails match exactly, so no minimum.
         if (!$isEmail && mb_strlen($search) < 3) {
             return $this->sendError([
                 'message' => __('Please provide at least 3 characters to search', 'fluent-support')
@@ -316,12 +305,11 @@ class CustomerController extends Controller
             ], 429);
         }
 
-        // '%' and '_' are LIKE wildcards for the customer and CRM scopes below.
-        // Escape rather than strip: underscores are legitimate in emails.
+        // Escape LIKE wildcards rather than strip them: '_' is valid in emails.
         global $wpdb;
         $likeSearch = $wpdb->esc_like($search);
 
-        // search the existing customers first
+        // Customers first, then FluentCRM contacts, then WP users.
         if ($isEmail) {
             $customers = Customer::select(['first_name', 'last_name', 'email', 'id', 'user_id'])
                 ->where('email', $search)
@@ -343,7 +331,6 @@ class CustomerController extends Controller
             ];
         }
 
-        // If FluentCRM exist then let's search for
         if (defined('FLUENTCRM')) {
 
             if ($isEmail) {
@@ -368,7 +355,6 @@ class CustomerController extends Controller
             }
         }
 
-        // let's search from user's database
         $user_query = new \WP_User_Query(array('search' => $search, 'number' => 10));
 
         $users = $user_query->get_results();
@@ -404,9 +390,8 @@ class CustomerController extends Controller
     }
 
     /**
-     * Sanitize request data for given fields. Uses Request::getSafe for known fields
-     * and falls back to sanitize_text_field for any other keys present in the raw request
-     * (useful when hooks inject extra data).
+     * Known fields use their mapped sanitizer. Any other keys (e.g. added by hooks)
+     * get sanitize_text_field.
      *
      * @param Request $request
      * @param array $fieldsMap associative array field => sanitizer callable name
@@ -416,12 +401,10 @@ class CustomerController extends Controller
     {
         $sanitized = [];
 
-        // Use getSafe for known fields
         foreach ($fieldsMap as $field => $sanitizer) {
             $sanitized[$field] = $request->getSafe($field, $sanitizer);
         }
 
-        // Now sanitize any other incoming keys to avoid unsanitized data
         $raw = $request->get();
         foreach ($raw as $key => $value) {
             if (array_key_exists($key, $sanitized)) {
@@ -431,7 +414,6 @@ class CustomerController extends Controller
             if (is_array($value)) {
                 $sanitized[$key] = array_map('sanitize_text_field', $value);
             } else {
-                // Fallback sanitizer for unknown fields
                 $sanitized[$key] = is_string($value) ? sanitize_text_field($value) : $value;
             }
         }

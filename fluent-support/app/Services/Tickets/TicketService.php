@@ -13,12 +13,11 @@ use FluentSupport\Framework\Support\Arr;
 class TicketService
 {
     /**
-     * this function will set the ticket status as closed
-     * @param $ticket
-     * @param $person
+     * @param \FluentSupport\App\Models\Ticket $ticket
+     * @param \FluentSupport\App\Models\Person $person
      * @param string $internalNote
-     * @param bool $silently
-     * @return mixed
+     * @param string $silently 'yes' skips the close hooks.
+     * @return \FluentSupport\App\Models\Ticket
      */
 
     public function close($ticket, $person, $internalNote = '', $silently = 'no')
@@ -39,7 +38,6 @@ class TicketService
                 $internalNote = __('Ticket has been closed', 'fluent-support');
             }
 
-            //Keep track in conversation
             Conversation::create([
                 'ticket_id'         => $ticket->id,
                 'person_id'         => $person->id,
@@ -51,7 +49,11 @@ class TicketService
         return $ticket;
     }
 
-    public function reopen($ticket, $person)
+    /**
+     * @param bool $deferHooks Skip the reopen hooks so a caller running inside a
+     *                         transaction can fire them after commit (fireReopenHooks()).
+     */
+    public function reopen($ticket, $person, $deferHooks = false)
     {
         if ($ticket->status == 'closed') {
             $ticket->status = 'active';
@@ -59,15 +61,10 @@ class TicketService
             $ticket->resolved_at = null;
             $ticket->save();
 
-            /*
-             * Action on ticket reopen
-             *
-             * @since v1.0.0
-             * @param object $ticket
-             * @param object $person
-             */
-            do_action('fluent_support/ticket_reopen', $ticket, $person);
-            do_action('fluent_support/ticket_reopen_by_' . $person->person_type, $ticket, $person);
+            if (!$deferHooks) {
+                $this->fireReopenHooks($ticket, $person);
+            }
+
             Conversation::create([
                 'ticket_id'         => $ticket->id,
                 'person_id'         => $person->id,
@@ -79,6 +76,19 @@ class TicketService
         return $ticket;
     }
 
+    public function fireReopenHooks($ticket, $person)
+    {
+        /*
+         * Fires when a closed ticket is reopened.
+         *
+         * @since v1.0.0
+         * @param object $ticket
+         * @param object $person
+         */
+        do_action('fluent_support/ticket_reopen', $ticket, $person);
+        do_action('fluent_support/ticket_reopen_by_' . $person->person_type, $ticket, $person);
+    }
+
     public function onAgentChange($ticket, $person)
     {
         do_action('fluent_support/ticket_agent_change', $ticket, $person);
@@ -86,34 +96,44 @@ class TicketService
             'ticket_id'         => $ticket->id,
             'person_id'         => $person->id,
             'conversation_type' => 'internal_info',
-            'content'           => $ticket->agent->user_id !== $person->user_id ?
-                $person->full_name . __(' assigned ', 'fluent-support') . $ticket->agent->full_name . __(' in this ticket', 'fluent-support') :
-                $person->full_name .__( ' assign this ticket to self', 'fluent-support')
+            'content'           => $ticket->agent->user_id !== $person->user_id
+                /* translators: %1$s is the name of the person who assigned the ticket, %2$s is the assigned agent's name */
+                ? sprintf(__('%1$s assigned %2$s to this ticket', 'fluent-support'), $person->full_name, $ticket->agent->full_name)
+                /* translators: %s is the agent's name */
+                : sprintf(__('%s assigned this ticket to themselves', 'fluent-support'), $person->full_name)
         ]);
 
         return $person;
     }
 
     /**
-     * This `addTicketAttachments` method is responsible for adding attachments to ticket
+     * Move the ticket's inline images and pending uploads into the ticket folder.
+     *
      * @param array $data
      * @param array $disabledFields
      * @param \FluentSupport\App\Models\Ticket $ticket
      * @param object $customer
+     * @param bool $onBehalf Filed by a remote portal for the customer; their uploads are the customer's.
      * @return \FluentSupport\App\Models\Ticket $ticket
      * @since 1.5.7
      */
-    public static function addTicketAttachments($data, $disabledFields, $ticket, $customer)
+    public static function addTicketAttachments($data, $disabledFields, $ticket, $customer, $onBehalf = false)
     {
         Helper::tempImageMoveUploadDir($ticket->id, 'ticket-create', null, $customer->id);
 
         if (($attachmentsHashes = Arr::get($data, 'attachments')) && !in_array('file_upload', $disabledFields)) {
             $uploader = Helper::getCurrentAgent() ?: $customer;
+            $uploaderIds = [$uploader->id];
+
+            // A remote portal acting on_behalf uploads as the customer it files for.
+            if ($onBehalf) {
+                $uploaderIds[] = $customer->id;
+            }
 
             $attachments = Attachment::whereIn('file_hash', $attachmentsHashes)
                 ->where('status', 'in-active')
                 ->whereNull('ticket_id')
-                ->where('person_id', $uploader->id)
+                ->whereIn('person_id', $uploaderIds)
                 ->get();
 
             if ($attachments->isEmpty()) {
@@ -150,8 +170,8 @@ class TicketService
     }
 
     /**
-     * Sanitize ticket data, create the ticket, handle attachments & custom fields, fire hooks.
-     * Shared by TicketController::createTicket and ProTicketService::handleSplitTicket.
+     * Sanitize and create the ticket, then handle attachments, custom fields and hooks.
+     * Used by TicketController::createTicket and ProTicketService::handleSplitTicket.
      *
      * @param array $ticketData
      * @param \FluentSupport\App\Models\Customer $customer
@@ -168,21 +188,18 @@ class TicketService
             $mailbox = MailBox::findOrFail($ticketData['mailbox_id']);
         }
 
-        // The target box is caller-supplied. Returns [] when no agent is logged in,
-        // so cron/email piping/API callers are unaffected.
+        // Empty when no agent is logged in, so cron, email piping and API callers pass.
         $restrictedBoxes = (new AgentTicketAccess())->getRestrictedMailboxIds();
 
-        // Reject an explicitly forbidden target up front, before any filter runs.
         $this->assertMailboxAllowed($ticketData, $restrictedBoxes);
 
         if (!empty($ticketData['product_id'])) {
             $ticketData['product_source'] = 'local';
         }
 
-        // Input is already unslashed at the request boundary; sanitize only, so
-        // literal backslashes in the title and body survive.
+        // Already unslashed at the request boundary. Don't unslash again or literal backslashes are lost.
         $ticketData['title'] = sanitize_text_field($ticketData['title']);
-        $ticketData['content'] = wp_specialchars_decode(wp_kses_post($ticketData['content']));
+        $ticketData['content'] = wp_kses_post($ticketData['content']);
 
         if (!empty($ticketData['priority'])) {
             $ticketData['priority'] = sanitize_text_field($ticketData['priority']);
@@ -194,8 +211,7 @@ class TicketService
 
         $ticketData = apply_filters('fluent_support/create_ticket_data', $ticketData, $customer);
 
-        // Re-check the final target: a routing filter may have moved the ticket into a
-        // box this agent cannot reach. This is the value that actually gets persisted.
+        // Check again: a filter may have routed the ticket into a restricted box.
         $this->assertMailboxAllowed($ticketData, $restrictedBoxes);
 
         do_action('fluent_support/before_ticket_create', $ticketData, $customer);
@@ -216,15 +232,26 @@ class TicketService
             $createdTicket->created_by = $agent->id;
 
             if ($isAgentInitiated) {
-                // Skip all ticket creation emails for agent-initiated tickets
-                add_filter('fluent_support/should_send_notification', function ($shouldSend, $channel, $type) {
-                    if ($channel === 'email' && in_array($type, ['ticket_created_email_to_customer', 'ticket_created_email_to_admin', 'ticket_created_by_agent_email_to_customer'])) {
+                // The agent's first response below sends its own email. Scoped to this
+                // ticket and removed after its creation hooks, so later tickets in the
+                // same request (MCP, imports, workflows) still get their emails.
+                $suppressCreatedEmails = function ($shouldSend, $channel, $type, $ticket = null) use ($createdTicket) {
+                    if ($channel === 'email'
+                        && $ticket && (int) $ticket->id === (int) $createdTicket->id
+                        && in_array($type, ['ticket_created_email_to_customer', 'ticket_created_email_to_admin', 'ticket_created_by_agent_email_to_customer'], true)) {
                         return false;
                     }
                     return $shouldSend;
-                }, 10, 3);
+                };
+                add_filter('fluent_support/should_send_notification', $suppressCreatedEmails, 10, 4);
 
-                $initializedMessage = $agent->full_name . __(' initialized this ticket', 'fluent-support');
+                // The channel it was sent from moves to the response; the ticket's source marks it as outreach.
+                $channel = $createdTicket->source ?: 'web';
+                $createdTicket->source = Ticket::SOURCE_AGENT_INITIATED;
+
+                // A placeholder only: both apps show the agent's response as the opening message.
+                /* translators: %s is the agent's name */
+                $initializedMessage = sprintf(__('%s started this conversation', 'fluent-support'), $agent->full_name);
 
                 $responseContent = apply_filters('fluent_support/parse_smartcode_data', $createdTicket->content, [
                     'customer' => $customer,
@@ -232,15 +259,14 @@ class TicketService
                     'ticket'   => $createdTicket,
                 ]);
 
-                $responseContent = (new ResponseService())->maybeAppendSignature($responseContent, $agent);
                 $responseContent = wp_kses_post($responseContent);
 
-                // Agent response: actual ticket content — sends reply email to customer
                 $agentResponse = Conversation::create([
                     'ticket_id'         => $createdTicket->id,
                     'person_id'         => $agent->id,
                     'conversation_type' => 'response',
-                    'content'           => $responseContent
+                    'content'           => $responseContent,
+                    'source'            => $channel,
                 ]);
 
                 if ($attachmentHashes = Arr::get($ticketData, 'attachments', [])) {
@@ -255,8 +281,25 @@ class TicketService
                     $agentResponse->load('attachments');
                 }
 
-                // The outreach email may render {{ticket.content}}, so expose the parsed
-                // body while the hook runs, then restore the log message that gets persisted.
+                // The agent's message is the first response, so the ticket must say so:
+                // the same counters ResponseService::createResponse() sets for an agent
+                // reply, otherwise the ticket lists as new/unanswered and the agent's
+                // next reply is measured as the first response.
+                $now = current_time('mysql');
+                // Unset in memory when the column default supplied it on insert.
+                if (!$createdTicket->status || $createdTicket->status === 'new') {
+                    $createdTicket->status = 'active';
+                }
+                if (!$createdTicket->agent_id) {
+                    $createdTicket->agent_id = $agent->id;
+                }
+                $createdTicket->response_count      = (int) $createdTicket->response_count + 1;
+                $createdTicket->first_response_time = 0;
+                $createdTicket->last_agent_response = $now;
+                $createdTicket->waiting_since       = $now;
+
+                // The outreach email may render {{ticket.content}}, so expose the parsed body
+                // during the hook. The ticket itself stores the "initialized" message.
                 $createdTicket->content = $responseContent;
 
                 do_action('fluent_support/agent_initiated_ticket_response', $agentResponse, $createdTicket, $agent);
@@ -271,14 +314,15 @@ class TicketService
         do_action('fluent_support/ticket_created', $createdTicket, $customer);
         do_action('fluent_support/ticket_created_behalf_of_customer', $createdTicket, $customer, $agent);
 
+        if (!empty($suppressCreatedEmails)) {
+            remove_filter('fluent_support/should_send_notification', $suppressCreatedEmails, 10);
+        }
+
         return $createdTicket;
     }
 
     /**
      * Block ticket creation in a business box the acting agent is restricted from.
-     *
-     * $restrictedBoxes is resolved once per create and passed in, so both the
-     * pre-filter and post-filter checks read the same agent meta.
      *
      * @param array $ticketData
      * @param array $restrictedBoxes Already int-normalized by AgentTicketAccess
@@ -298,7 +342,7 @@ class TicketService
         }
     }
 
-    // Callers own authorization — this also runs in system contexts (developer API, GDPR erasure, cron) with no current user.
+    // No auth check here: callers handle it, and it also runs with no current user (API, GDPR erasure, cron).
     public function deleteTicket($ticket, $agent = null)
     {
         if (!$agent) {

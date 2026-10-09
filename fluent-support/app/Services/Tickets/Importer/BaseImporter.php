@@ -26,16 +26,13 @@ abstract class BaseImporter
         $this->ticketUpdatedSince = apply_filters('fluent_support/fs_tickets_updated_since', '2010-01-19T02:00:00Z');
     }
     /**
-     * This method `stats` returns an array of ticket stats of targeted helpdesk system
+     * Ticket stats from the source helpdesk.
      *
      * @return array
      */
     abstract public function stats();
 
     /**
-     * This method `doMigration` is responsible for migrating tickets from targeted helpdesk system
-     * and it returns an array with migration response
-     *
      * @param int $page
      * @param string $handler
      * @return array
@@ -43,18 +40,15 @@ abstract class BaseImporter
     abstract public function doMigration($page, $handler);
 
     /**
-     * This method `deleteTickets` delete tickets and related data from targeted helpdesk once the
-     * migration process done successfully
+     * Delete the source helpdesk's tickets after a successful migration.
      *
-     * @param int $page // this will be migrated ticket page number
+     * @param int $page
      * @return array
      */
     abstract public function deleteTickets($page);
 
     /**
-     * This method `migrateTickets` migrate tickets on Fluent Support with the help of `migrateTicket` method
-     *
-     * @param array $tickets // array of tickets with all required data
+     * @param array $tickets
      * @return array
      */
     public function migrateTickets($tickets)
@@ -77,10 +71,8 @@ abstract class BaseImporter
     }
 
     /**
-     * This method `migrateTicket` is responsible for migrating a single ticket in Fluent Support
-     *
      * @param array $ticketData
-     * @return \FluentSupport\App\Models\Ticket $createdTicket
+     * @return \FluentSupport\App\Models\Ticket|false
      */
     public function migrateTicket($ticketData)
     {
@@ -138,9 +130,10 @@ abstract class BaseImporter
             return $createdTicket;
         }
 
-        // Let's migrate the replies
-        $lastAgentResponseTime = $createdTicket->last_customer_response;
-        $lastCustomerResponseTime = $createdTicket->waiting_since;
+        // Worked out from the replies alone. Some sources pre-fill the final
+        // times, and replaying against those would stop waiting_since moving.
+        $lastAgentResponseTime = null;
+        $lastCustomerResponseTime = null;
         $waitingSince = $createdTicket->waiting_since;
         $responseCount = 0;
         $firstResponseTimestamp = false;
@@ -167,7 +160,7 @@ abstract class BaseImporter
             $person = ($reply['is_customer_reply']) ? $this->getPerson($reply['user']) : $this->getPerson($reply['user'], 'agent');
 
             if (!$person) {
-                continue; // person could not be found
+                continue;
             }
 
             $replyData['person_id'] = intval($person->id);
@@ -176,19 +169,25 @@ abstract class BaseImporter
                 $responseCount++;
             }
 
-            if ($reply['is_customer_reply']) {
-                $replyCreatedAt = $replyData['created_at'] ?? null;
-                if (strtotime($lastCustomerResponseTime) < strtotime($replyCreatedAt)) {
+            // Same bookkeeping as ResponseService: waiting_since starts when the
+            // other side replied last and this reply changes whose turn it is.
+            $replyCreatedAt = (string) ($replyData['created_at'] ?? '');
+
+            if (!$replyCreatedAt) {
+                // No time to place it by.
+            } else if ($reply['is_customer_reply']) {
+                if ($lastAgentResponseTime && strtotime($lastAgentResponseTime) > strtotime((string) $lastCustomerResponseTime)) {
+                    $waitingSince = $replyCreatedAt;
+                }
+                if (strtotime((string) $lastCustomerResponseTime) < strtotime($replyCreatedAt)) {
                     $lastCustomerResponseTime = $replyCreatedAt;
                 }
             } else if ($replyData['conversation_type'] == 'response') {
-                $replyCreatedAt = $replyData['created_at'] ?? null;
-
-                if (!$firstResponseTimestamp && $replyCreatedAt) {
+                if (!$firstResponseTimestamp) {
                     $firstResponseTimestamp = $replyCreatedAt;
                 }
 
-                if (strtotime($lastAgentResponseTime) < strtotime($replyCreatedAt)) {
+                if (strtotime((string) $lastAgentResponseTime) < strtotime($replyCreatedAt)) {
                     $lastAgentResponseTime = $replyCreatedAt;
                     $waitingSince = $replyCreatedAt;
                 }
@@ -210,21 +209,24 @@ abstract class BaseImporter
         }
 
         $ticketUpdateData = array_filter([
-            'last_customer_response' => $lastAgentResponseTime,
+            'last_agent_response'    => $lastAgentResponseTime ?: $createdTicket->last_agent_response,
+            'last_customer_response' => $lastCustomerResponseTime ?: $createdTicket->last_customer_response,
             'waiting_since'          => $waitingSince,
             'response_count'         => $responseCount
         ]);
+
+        $createdAt = (string) $createdTicket->created_at;
 
         if(!$createdTicket->agent_id && $defualtAgentId) {
             $ticketUpdateData['agent_id'] = $defualtAgentId;
         }
 
-        if ($firstResponseTimestamp && !empty($createdTicket->crerated_at)) {
-            $ticketUpdateData['first_response_time'] = strtotime($firstResponseTimestamp) - strtotime($createdTicket->crerated_at);
+        if ($firstResponseTimestamp && $createdAt) {
+            $ticketUpdateData['first_response_time'] = strtotime($firstResponseTimestamp) - strtotime($createdAt);
         }
 
-        if ($createdTicket->status == 'closed' && !empty($createdTicket->resolved_at) && !empty($createdTicket->crerated_at)) {
-            $ticketUpdateData['total_close_time'] = strtotime($createdTicket->resolved_at) - strtotime($createdTicket->crerated_at);
+        if ($createdTicket->status == 'closed' && !empty($createdTicket->resolved_at) && $createdAt) {
+            $ticketUpdateData['total_close_time'] = strtotime((string) $createdTicket->resolved_at) - strtotime($createdAt);
         }
 
         if ($ticketUpdateData) {
@@ -236,9 +238,10 @@ abstract class BaseImporter
     }
 
     /**
-     * This `getPerson` method will get associated person with a tickets or conversation
+     * Find or create the customer/agent for an imported ticket or reply.
+     *
      * @param array $personData
-     * @param string $type user type default is `customer`
+     * @param string $type 'customer' or 'agent'
      * @return object|false $person
      */
     protected function getPerson($personData, $type = 'customer')
@@ -249,8 +252,8 @@ abstract class BaseImporter
         $personData = (array) $personData;
 
         if (!empty($personData['user_id'])) {
-            if (isset($personData[$personData['user_id'] . '_' . $type])) {
-                return $personData[$personData['user_id'] . '_' . $type];
+            if (isset($cachedPerson[$personData['user_id'] . '_' . $type])) {
+                return $cachedPerson[$personData['user_id'] . '_' . $type];
             }
         }
 
@@ -368,13 +371,10 @@ abstract class BaseImporter
             $ticketData['slug'] = Ticket::slugify($ticketData['title']);
         }
 
-        $ticketData['hash'] = substr(md5(time() . wp_generate_uuid4()), 0, 8) . wp_rand(1, 99);
+        // Same 128-bit bearer hash as Ticket::creating(); insertGetId() skips that hook.
+        $ticketData['hash'] = bin2hex(random_bytes(16));
 
         $ticketData['content_hash'] = md5($ticketData['content']);
-
-        if (empty($ticketData['last_customer_response'])) {
-            $ticketData['last_customer_response'] = current_time('mysql');
-        }
 
         if (empty($ticketData['created_at'])) {
             $ticketData['created_at'] = current_time('mysql');
@@ -383,8 +383,15 @@ abstract class BaseImporter
             $ticketData['updated_at'] = current_time('mysql');
         }
 
+        // The ticket itself is the customer's first message: the import's
+        // times, not the moment of importing, which made every imported ticket
+        // look freshly answered by the customer.
+        if (empty($ticketData['last_customer_response'])) {
+            $ticketData['last_customer_response'] = $ticketData['created_at'];
+        }
+
         if (empty($ticketData['waiting_since'])) {
-            $ticketData['waiting_since'] = current_time('mysql');
+            $ticketData['waiting_since'] = $ticketData['created_at'];
         }
 
         return $ticketData;

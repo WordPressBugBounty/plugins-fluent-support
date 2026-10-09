@@ -11,7 +11,6 @@ use FluentSupport\Framework\Support\Arr;
 use FluentSupport\App\Http\Requests\TicketRequest;
 use FluentSupport\App\Http\Requests\TicketResponseRequest;
 use FluentSupport\App\Models\Conversation;
-use FluentSupport\App\Models\MailBox;
 use FluentSupport\App\Models\Product;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Services\FluentCRMServices;
@@ -27,16 +26,19 @@ use FluentSupport\App\Services\Tickets\TicketService;
 use FluentSupport\App\Services\Integrations\FluentBooking\FluentBookingService;
 
 /**
- *  TicketController class for REST API related to ticket
- * This class is responsible for getting / inserting/ modifying data for all request related to ticket
- * @package FluentSupport\App\Http\Controllers
- *
- * @version 1.0.0
+ * Agent-side REST endpoints for tickets.
  */
 class TicketController extends Controller
 {
     /**
-     * This `me` method will return the current user profile info
+     * Most tickets one bulk request may change. Above the largest list page
+     * size (150), so a full page always fits.
+     */
+    const MAX_BULK_TICKETS = 200;
+
+    /**
+     * Current user's profile, permissions and optionally the portal settings.
+     *
      * @param Request $request
      * @return array
      */
@@ -83,16 +85,13 @@ class TicketController extends Controller
     }
 
     /**
-     * index method will return the list of ticket based on the selected filter
      * @param Request $request
      * @return array
      */
     public function index(Request $request)
     {
-        //Selected filter type, either simple or Advanced
         $filterType = $request->getSafe('filter_type', 'sanitize_text_field', 'simple');
 
-        /*Prepare Query Arguments*/
         $queryArgs = [
             'with'        => [],
             'filter_type' => $filterType,
@@ -100,13 +99,10 @@ class TicketController extends Controller
             'sort_type'   => $request->getSafe('order_type', 'sanitize_text_field', 'DESC') == 'DESC' ? 'DESC' : 'ASC',
         ];
 
-        //If the selected filter type is advanced
         if ($filterType == 'advanced') {
             $advanced_filters = map_deep($request->get('advanced_filters', []), 'sanitize_text_field');
-            //Get the selected query params for advanced filter
             $queryArgs['filters_groups_raw'] = json_decode($advanced_filters, true);
         } else {
-            //Selected filter type is simple
             $queryArgs['simple_filters'] = map_deep($request->get('filters', []), 'sanitize_text_field');
             $queryArgs['search'] = trim($request->getSafe('search', 'sanitize_text_field', ''));
 
@@ -114,7 +110,6 @@ class TicketController extends Controller
                 $queryArgs['customer_id'] = $customerId;
             }
         }
-        /*End Prepare Query Arguments*/
 
         $ticketsModel = (new TicketQueryService($queryArgs))->getModel();
 
@@ -132,14 +127,13 @@ class TicketController extends Controller
             }
         ]);
 
-        // apply filters by access level
         do_action_ref_array('fluent_support/tickets_query_by_permission_ref', [&$ticketsModel, false]);
 
         $tickets = $ticketsModel->paginate();
 
         $perPage = $request->getSafe('per_page', 'intval', 15);
 
-        // Load live activity for small page sizes (board/kanban view)
+        // Small pages come from the board view, which shows live activity.
         if ($perPage < 15) {
             TicketHelper::loadBatchLiveActivities($tickets);
         }
@@ -150,33 +144,26 @@ class TicketController extends Controller
     }
 
     /**
-     * createTicket method will create new ticket as well as customer or WP user
+     * Create a ticket, creating the customer and optionally a WP user first.
+     *
      * @param TicketRequest $request
      * @return array
      */
     public function createTicket(TicketRequest $request)
     {
         try {
-            //Sanitize and validate request data via TicketRequest
             $data = $request->sanitize();
             $ticketData = $data['ticket'];
             $maybeNewCustomer = Arr::get($data, 'newCustomer', []);
 
-            //Include attachments if provided
             if (!empty($data['attachments'])) {
                 $ticketData['attachments'] = $data['attachments'];
             }
 
-            /*
-             * If customer_id is not provided, attempt to create a new customer
-             * This handles WP user creation and customer creation
-             */
             if (empty($ticketData['customer_id'])) {
                 $createdUserId = false;
 
-                //If user selected create WP user during ticket creation
                 if (Arr::get($ticketData, 'create_wp_user') == 'yes' && !empty($maybeNewCustomer['username'])) {
-                    //Check if username already in use, if not create new user
                     if (!username_exists($maybeNewCustomer['username'])) {
                         $authController = new AuthController();
                         $createdUserId = $authController->createUser($maybeNewCustomer);
@@ -191,35 +178,31 @@ class TicketController extends Controller
                     ]);
                 }
 
-                //Check if customer already exists by email
                 $existingCustomer = Customer::where('email', $email)->first();
 
                 if ($existingCustomer) {
                     $ticketData['customer_id'] = $existingCustomer->id;
                 } else {
-                    //Create the customer now
                     $customerData = Arr::only($maybeNewCustomer, (new Customer())->getFillable());
                     $customerData['user_id'] = $createdUserId;
                     $customerData = array_filter($customerData);
 
                     $createCustomer = Customer::create($customerData);
 
-                    do_action('fluent_support/customer_created', $createCustomer);
-
-                    if (!$createCustomer) {
+                    if (!$createCustomer || !$createCustomer->exists) {
                         return $this->sendError([
                             'message' => __('Customer could not be created', 'fluent-support')
                         ]);
                     }
 
+                    do_action('fluent_support/customer_created', $createCustomer);
+
                     $ticketData['customer_id'] = $createCustomer->id;
                 }
             }
 
-            //Get customer information from db
             $customer = Customer::findOrFail($ticketData['customer_id']);
 
-            //Sanitize, store ticket, handle attachments, fire hooks
             $createdTicket = (new TicketService())->storeTicket($ticketData, $customer);
 
             return [
@@ -234,15 +217,13 @@ class TicketController extends Controller
     }
 
     /**
-     * getTicket method will return ticket information by ticket id
      * @param Request $request
-     * @param $ticket_id
+     * @param int $ticket_id
      * @return array
      */
     public function getTicket(Request $request, $ticket_id)
     {
         try {
-            //Get logged in agent information
             $agent = Helper::getAgentByUserId();
 
             $ticketWith = $request->get('with');
@@ -254,10 +235,8 @@ class TicketController extends Controller
                 }];
             }
 
-            //Get ticket by id
             $ticket = Ticket::with($ticketWith)->findOrFail($ticket_id);
 
-            //Eager load responses with their nested relations to avoid N+1 queries
             $ticket->load(['responses' => function ($q) {
                 $q->with([
                     'person',
@@ -268,18 +247,16 @@ class TicketController extends Controller
                 ]);
             }]);
 
-            //Check if ticket is in a restricted mailbox
             $restrictedBusinessBoxes = PermissionManager::getRestrictedMailboxIds();
 
             if (in_array($ticket->mailbox_id, $restrictedBusinessBoxes)) {
-                throw new \Exception(esc_html__('Ticket cannot be fetched due to restricted mailbox', 'fluent-support'));
+                throw new \Exception(esc_html__('Ticket cannot be fetched due to restricted mailbox', 'fluent-support'), 403);
             }
 
             $this->ensureCanAccessTicket($ticket);
 
-            //If ticket has customer, set custom fields and profile url
             if ($ticket->customer) {
-                $customFieldsKey = apply_filters('fluent_support/custom_registration_form_fields_key', Helper::getBusinessSettings('custom_registration_form_field'));
+                $customFieldsKey = Helper::getCustomRegistrationFieldKeys();
                 $ticket->customer->custom_field_keys = $customFieldsKey;
 
                 if ($ticket->customer->user_id) {
@@ -297,12 +274,10 @@ class TicketController extends Controller
                 $ticket->customer->profile_edit_url = $ticket->customer->getUserProfileEditUrl();
             }
 
-            //If ticket is closed, load closed by person
             if ($ticket->status == 'closed') {
                 $ticket->load('closed_by_person');
             }
 
-            //Load agent feedback ratings if pro is active and feature is enabled
             if (defined('FLUENTSUPPORTPRO_PLUGIN_VERSION') && Helper::isAgentFeedbackEnabled()) {
                 $responseIds = $ticket->responses->pluck('id')->toArray();
                 $feedbacks = Meta::where('object_type', 'conversation_meta')
@@ -326,7 +301,6 @@ class TicketController extends Controller
             $contents = Helper::refreshSignedAttachmentUrlsInContents($contents, $ticket->id);
             $ticket->content = $contents['ticket'];
 
-            //Format response content
             foreach ($ticket->responses as $response) {
                 $responseKey = 'response_' . $response->id;
                 if (isset($contents[$responseKey])) {
@@ -380,10 +354,8 @@ class TicketController extends Controller
                 $ticket
             );
 
-            //Get last activity by agent
             $ticket->live_activity = TicketHelper::getActivity($ticket->id, $agent->id);
 
-            //Get all carbon copy customer
             $ccInfo = $ticket->getSettingsValue('cc_email', []);
             $ticket->carbon_copy = !empty($ccInfo) ? implode(', ', $ccInfo) : '';
 
@@ -391,11 +363,11 @@ class TicketController extends Controller
                 $ticket->custom_fields = $ticket->customData('admin', true);
             }
 
-            // Load agent info if ticket was created on behalf of customer
+            // Set when an agent opened the ticket on the customer's behalf.
             if ($ticket->created_by) {
                 $ticket->load('created_by_person');
                 if ($ticket->created_by_person) {
-                    $isAgentInitiated = strpos($ticket->content, __(' initialized this ticket', 'fluent-support')) !== false;
+                    $isAgentInitiated = $ticket instanceof Ticket && $ticket->isAgentInitiated();
                     $ticket->created_by_agent = [
                         'id'        => $ticket->created_by_person->id,
                         'full_name' => $ticket->created_by_person->full_name,
@@ -435,7 +407,7 @@ class TicketController extends Controller
             $ticket = Ticket::findOrFail($ticket_id);
 
             if (in_array($ticket->mailbox_id, PermissionManager::getRestrictedMailboxIds())) {
-                throw new \Exception(esc_html__('Ticket cannot be fetched due to restricted mailbox', 'fluent-support'));
+                throw new \Exception(esc_html__('Ticket cannot be fetched due to restricted mailbox', 'fluent-support'), 403);
             }
 
             $this->ensureCanAccessTicket($ticket);
@@ -509,9 +481,7 @@ class TicketController extends Controller
     }
 
     /**
-     * createResponse method will create response by agent for the ticket
-     * @param Request $request
-     * @param Ticket $ticket
+     * @param TicketResponseRequest $request
      * @param int $ticket_id
      * @return array
      * @throws \FluentSupport\Framework\Validator\ValidationException
@@ -524,11 +494,11 @@ class TicketController extends Controller
             $convoType = Arr::get($data, 'conversation_type', 'response');
             $isDraft = $convoType === 'draft_response';
 
-            if (!$isDraft) {
+            // close_ticket always needs manage rights, even on an otherwise-permitted draft save.
+            if (!$isDraft || Arr::get($data, 'close_ticket') == 'yes') {
                 $this->ensureCanManageTickets();
             }
 
-            //Get logged-in agent information
             $agent = Helper::getAgentByUserId();
 
             if (!$agent) {
@@ -541,6 +511,18 @@ class TicketController extends Controller
 
             $this->ensureCanAccessTicket($ticket);
 
+            if ($convoType === 'response' && $request->getSafe('force_send', 'sanitize_text_field') !== 'yes') {
+                $lastSeenId = $request->get('last_conversation_id');
+                $newerResponses = $lastSeenId === null || $lastSeenId === '' ? [] : $this->responsesAddedSince($ticket, (int) $lastSeenId, $agent);
+                if ($newerResponses) {
+                    return $this->sendError([
+                        'code'          => 'fs_newer_responses',
+                        'message'       => __('Someone replied to this ticket while you were writing.', 'fluent-support'),
+                        'new_responses' => $newerResponses
+                    ], 409);
+                }
+            }
+
             $responseData = (new ResponseService())->createResponse($data, $agent, $ticket);
 
             $responseData['response']->content = Helper::refreshSignedAttachmentUrls($responseData['response']->content, $ticket->id);
@@ -549,7 +531,7 @@ class TicketController extends Controller
                     $q->where('status', 'active');
                 }
             ]);
-            $responseData['response']->content = wp_specialchars_decode(wpautop($responseData['response']->content, false));
+            $responseData['response']->content = wpautop($responseData['response']->content, false);
 
             return [
                 'message'     => __('Response has been added', 'fluent-support'),
@@ -567,7 +549,7 @@ class TicketController extends Controller
     public function getFluentBookingEventTypes()
     {
         try {
-            // All FluentBooking endpoints require manage permission; view-only agents cannot call a meeting.
+            // All FluentBooking endpoints need manage permission. View-only agents can't book meetings.
             $this->ensureCanManageTickets();
 
             $service = new FluentBookingService();
@@ -587,12 +569,10 @@ class TicketController extends Controller
     public function createFluentBookingLink(Request $request, $ticket_id)
     {
         try {
-            // All FluentBooking endpoints require manage permission; view-only agents cannot call a meeting.
             $this->ensureCanManageTickets();
 
             $ticket = Ticket::with('customer')->findOrFail($ticket_id);
 
-            // Enforces per-ticket visibility (e.g. own-tickets-only agents cannot access unassigned tickets).
             $this->ensureCanAccessTicket($ticket);
 
             $eventId = $request->getSafe('event_type_id', 'intval');
@@ -618,12 +598,10 @@ class TicketController extends Controller
     public function getFluentBookingAvailability(Request $request, $ticket_id)
     {
         try {
-            // All FluentBooking endpoints require manage permission; view-only agents cannot call a meeting.
             $this->ensureCanManageTickets();
 
             $ticket = Ticket::with('customer')->findOrFail($ticket_id);
 
-            // Enforces per-ticket visibility (e.g. own-tickets-only agents cannot access unassigned tickets).
             $this->ensureCanAccessTicket($ticket);
 
             $eventId = $request->getSafe('event_type_id', 'intval');
@@ -653,12 +631,10 @@ class TicketController extends Controller
     public function getFluentBookingMeetings($ticket_id)
     {
         try {
-            // All FluentBooking endpoints require manage permission; view-only agents cannot call a meeting.
             $this->ensureCanManageTickets();
 
             $ticket = Ticket::with('customer')->findOrFail($ticket_id);
 
-            // Enforces per-ticket visibility (e.g. own-tickets-only agents cannot access unassigned tickets).
             $this->ensureCanAccessTicket($ticket);
 
             return [
@@ -672,9 +648,7 @@ class TicketController extends Controller
     }
 
     /**
-     * createDraft method will create draft by agent for the ticket
-     * @param Request $request
-     * @param Ticket $ticket
+     * @param TicketResponseRequest $request
      * @param int $ticket_id
      * @return array
      * @throws \FluentSupport\Framework\Validator\ValidationException
@@ -684,7 +658,6 @@ class TicketController extends Controller
         $data = $request->sanitize();
 
         try {
-            //Get logged-in agent information
             $agent = Helper::getAgentByUserId();
 
             if (!$agent) {
@@ -732,7 +705,6 @@ class TicketController extends Controller
     public function getDraft($ticket_id)
     {
         try {
-            //Get logged-in agent information
             $agent = Helper::getAgentByUserId();
 
             if (!$agent) {
@@ -789,13 +761,12 @@ class TicketController extends Controller
                 ]);
             }
 
-            // Authorize the ticket this draft belongs to (closes the mailbox/visibility
-            // dimension for managers deleting other agents' drafts).
+            // Managers can delete other agents' drafts, but only on tickets they can access.
             $ticket = Ticket::findOrFail($draft->object_id);
 
             $this->ensureCanAccessTicket($ticket);
 
-            // Verify ownership: draft key contains agent_id, only managers can delete others' drafts
+            // The draft key embeds the owning agent's id.
             $isOwnDraft = strpos($draft->key, '_agent_id_' . $agent->id . '_') !== false;
 
             if (!$isOwnDraft && !PermissionManager::canManageTickets()) {
@@ -817,15 +788,15 @@ class TicketController extends Controller
     }
 
     /**
-     * getTicketWidgets method generate additional information for a ticket by  customer
-     * @param Ticket $ticket
-     * @param $ticket_id
+     * The customer's other tickets, plus extra profile widgets on request.
+     *
+     * @param Request $request
+     * @param int $ticket_id
      * @return array
      */
     public function getTicketWidgets(Request $request, $ticket_id)
     {
         try {
-            //Get ticket with customer by ticket id
             $ticket = Ticket::with('customer')->findOrFail($ticket_id);
 
             $this->ensureCanAccessTicket($ticket);
@@ -867,10 +838,8 @@ class TicketController extends Controller
     }
 
     /**
-     * updateTicketProperty method will update ticket property
      * @param Request $request
-     * @param Ticket $ticket
-     * @param $ticket_id
+     * @param int $ticket_id
      * @return array
      */
     public function updateTicketProperty(Request $request, $ticket_id)
@@ -884,13 +853,7 @@ class TicketController extends Controller
             $propName = $request->getSafe('prop_name', 'sanitize_text_field');
             $propValue = $request->getSafe('prop_value', 'sanitize_text_field');
 
-            // This generic endpoint may only touch a fixed set of
-            // ticket columns. Previously prop_name was assigned straight onto the
-            // model ($ticket->{$propName} = $propValue), letting a caller rewrite
-            // ownership, mailbox, privacy, hash, serial_number, created_by and
-            // other sensitive columns and bypass $fillable entirely. Every
-            // property is now allowlisted and its value validated/capability-
-            // gated below; anything else is rejected outright.
+            // prop_name is assigned straight onto the model, so it must be allowlisted.
             if (!in_array($propName, $this->updatableTicketProperties(), true)) {
                 throw new \Exception(esc_html__('This ticket property cannot be updated.', 'fluent-support'), 403);
             }
@@ -903,8 +866,7 @@ class TicketController extends Controller
                 $ticket->{$propName} = $propValue;
                 $ticket->save();
 
-                // Log an internal note for status changes so the activity is
-                // traceable, mirroring the close/reopen flows.
+                // Logged like the close/reopen flows do.
                 if ($propName === 'status') {
                     $statuses = Helper::ticketStatuses();
                     $fromLabel = isset($statuses[$prevValue]) ? $statuses[$prevValue] : $prevValue;
@@ -959,11 +921,56 @@ class TicketController extends Controller
     }
 
     /**
+     * Replies by anyone else (the customer or another agent) added after the
+     * conversation the agent last saw. The admin reply box sends that id so a
+     * reply written against an outdated thread is held back; callers that send
+     * no id (MCP, API, bulk reply) are never checked.
+     *
+     * @param Ticket $ticket
+     * @param int $lastSeenId
+     * @param \FluentSupport\App\Models\Agent $agent
+     * @return array
+     */
+    protected function responsesAddedSince(Ticket $ticket, $lastSeenId, $agent)
+    {
+        if ($lastSeenId < 0) {
+            return [];
+        }
+
+        $newer = Conversation::where('ticket_id', $ticket->id)
+            ->where('id', '>', $lastSeenId)
+            ->where('conversation_type', 'response')
+            ->where('person_id', '!=', $agent->id)
+            ->with(['person' => function ($query) {
+                $query->select(['id', 'first_name', 'last_name', 'person_type']);
+            }])
+            ->orderBy('id', 'ASC')
+            ->limit(10)
+            ->get();
+
+        return $newer->map(function ($conversation) {
+            $person = $conversation->person;
+            return [
+                'id'          => (int) $conversation->id,
+                'person_name' => $person ? trim($person->first_name . ' ' . $person->last_name) : '',
+                'person_type' => $person ? $person->person_type : '',
+                'created_at'  => (string) $conversation->created_at,
+            ];
+        })->all();
+    }
+
+    /**
      * The only ticket columns that may be changed through updateTicketProperty.
-     * This mirrors exactly what the admin UI edits (agent, title, mailbox,
-     * product, status and the two priority fields). Ownership, audit,
-     * public-identifier and other sensitive columns are intentionally absent
-     * and must go through their dedicated workflows.
+     * This mirrors exactly what the admin UI edits here (agent, title, product,
+     * status and the two priority fields). Ownership, audit, public-identifier
+     * and other sensitive columns are intentionally absent and must go through
+     * their dedicated workflows.
+     *
+     * mailbox_id is deliberately NOT listed: moving a ticket between mailboxes
+     * has to fire fluent_support/before_move_tickets and
+     * fluent_support/tickets_moved, which only MailBoxService::moveTickets()
+     * does. Assigning the column here would move the ticket silently, so the
+     * mailbox switcher posts to mailboxes/{id}/move_tickets instead.
      *
      * @return array
      */
@@ -972,7 +979,6 @@ class TicketController extends Controller
         return [
             'agent_id',
             'title',
-            'mailbox_id',
             'product_id',
             'status',
             'priority',
@@ -981,10 +987,8 @@ class TicketController extends Controller
     }
 
     /**
-     * Validate and normalize a single ticket-property update. Each allowlisted
-     * property is checked against its own value domain and capability, so a
-     * caller can neither set an out-of-range value nor perform a change the UI
-     * gates behind a stronger permission.
+     * Validate a property update against its allowed values and the
+     * capability the UI requires for it.
      *
      * @param Ticket $ticket
      * @param string $propName  Already confirmed to be in the allowlist.
@@ -1003,13 +1007,8 @@ class TicketController extends Controller
                 return $propValue;
 
             case 'status':
-                // Mirror the ticket-view status dropdown, which is built from
-                // changeable_ticket_statuses. The dropdown submits the group
-                // KEY as the status value (getTicketStatus in ViewTicket.vue
-                // keys the options by group name and el-option binds :value to
-                // that key), and only groups with a non-empty value list are
-                // shown. Validate against those same keys so the endpoint honors
-                // the fluent_support/changeable_ticket_statuses filter exactly.
+                // The status dropdown in ViewTicket.vue submits the group key from
+                // changeable_ticket_statuses and hides empty groups. Match that.
                 $allowedStatuses = [];
                 foreach (Helper::changeableTicketStatuses() as $statusKey => $statusGroup) {
                     if (!empty($statusGroup)) {
@@ -1021,9 +1020,8 @@ class TicketController extends Controller
                     throw new \Exception(esc_html__('Invalid ticket status.', 'fluent-support'), 422);
                 }
 
-                // This route only assigns the column and saves, so closing or
-                // reopening here would skip TicketService's closure fields, hooks and cleanup.
-                // Use closeTicket() / reOpenTicket(); the status dropdown already does.
+                // Closing and reopening need TicketService's side effects and hooks.
+                // Use closeTicket() / reOpenTicket().
                 if ($propValue === 'closed' || $ticket->status === 'closed') {
                     throw new \Exception(esc_html__('Closing or reopening a ticket must use the dedicated close and re-open actions.', 'fluent-support'), 422);
                 }
@@ -1062,47 +1060,14 @@ class TicketController extends Controller
                     throw new \Exception(esc_html__('Agent is restricted for this mailbox ticket', 'fluent-support'), 403);
                 }
                 return $agentId;
-
-            case 'mailbox_id':
-                // The admin UI only exposes the mailbox switcher to agents with
-                // fst_manage_settings; enforce the same gate on the API so the
-                // permission can't be bypassed by calling the endpoint directly.
-                if (!PermissionManager::currentUserCan('fst_manage_settings')) {
-                    throw new \Exception(esc_html__('Permission denied to move this ticket to another mailbox.', 'fluent-support'), 403);
-                }
-
-                $mailboxId = (int) $propValue;
-                $restrictedBoxes = array_map('intval', PermissionManager::getRestrictedMailboxIds());
-
-                if (!MailBox::where('id', $mailboxId)->exists() || in_array($mailboxId, $restrictedBoxes, true)) {
-                    throw new \Exception(esc_html__('Invalid or restricted mailbox.', 'fluent-support'), 422);
-                }
-
-                // Preserve the agent/mailbox compatibility invariant that the
-                // agent_id branch enforces on assignment: a ticket must not be
-                // moved into a mailbox its currently assigned agent is restricted
-                // from, which would otherwise persist an assignment the assign
-                // flow would have rejected.
-                if ($ticket->agent_id) {
-                    $assignedAgent = Agent::find($ticket->agent_id);
-                    if ($assignedAgent) {
-                        $agentRestrictedBoxes = (new AgentTicketAccess())->getRestrictedMailboxIds($assignedAgent);
-                        if (in_array($mailboxId, $agentRestrictedBoxes, true)) {
-                            throw new \Exception(esc_html__('The assigned agent is restricted from the selected mailbox. Reassign the ticket before moving it.', 'fluent-support'), 403);
-                        }
-                    }
-                }
-                return $mailboxId;
         }
 
-        // Unreachable: updateTicketProperty already rejected non-allowlisted
-        // properties before calling this method. Fail closed regardless.
+        // Unreachable after the allowlist check. Fail closed anyway.
         throw new \Exception(esc_html__('This ticket property cannot be updated.', 'fluent-support'), 403);
     }
 
     /**
-     * closeTicket method close the ticket by id
-     * @param Ticket $ticket
+     * @param Request $request
      * @param int $ticket_id
      * @return array
      */
@@ -1128,9 +1093,7 @@ class TicketController extends Controller
     }
 
     /**
-     * reOpenTicket method will reopen a closed ticket
-     * @param Request $request
-     * @param $ticket_id
+     * @param int $ticket_id
      * @return array
      */
     public function reOpenTicket($ticket_id)
@@ -1153,10 +1116,7 @@ class TicketController extends Controller
     }
 
     /**
-     * doBulkActions method is responsible for bulk action
-     * This function will get ticket ids and action as parameter and perform action based on the selection
      * @param Request $request
-     * @param Ticket $ticket
      * @return array|string[]|void
      * @throws \Exception
      */
@@ -1164,16 +1124,22 @@ class TicketController extends Controller
     {
         try {
             $action = $request->getSafe('bulk_action', 'sanitize_text_field');
-            $ticketIds = array_map('intval', $request->get('ticket_ids', null, []));
+            $ticketIds = array_map('intval', (array) $request->get('ticket_ids', null, []));
+
+            if (count($ticketIds) > self::MAX_BULK_TICKETS) {
+                throw new \Exception(sprintf(
+                    /* translators: %d is the most tickets one bulk action can change */
+                    esc_html__('You can change at most %d tickets at a time.', 'fluent-support'),
+                    (int) self::MAX_BULK_TICKETS
+                ), 422);
+            }
 
             $agent = Helper::getAgentByUserId();
             $query = Ticket::whereIn('id', $ticketIds);
 
-            //Scope selected tickets to what the agent can access, matching the
-            //per-ticket ensureCanAccessTicket() check on the single-ticket routes
+            // Same access rules as ensureCanAccessTicket() on single-ticket routes.
             (new AgentTicketAccess())->applyAccessScope($query, $agent);
 
-            //If bulk action is close tickets
             if ($action == 'close_tickets') {
                 $tickets = $query->get();
                 $tickets->each(function ($ticket) use ($agent) {
@@ -1223,7 +1189,6 @@ class TicketController extends Controller
                 $tickets->each(function ($ticket) use ($assignAgent, $agent, $restrictedBoxes, &$assignedCount, &$skippedCount) {
                     $previousAgentId = (int) $ticket->agent_id;
 
-                    //Skip ticket if mailbox is restricted for the agent
                     if (!empty($ticket->mailbox_id) && in_array((int) $ticket->mailbox_id, $restrictedBoxes, true)) {
                         $skippedCount++;
                         return;
@@ -1285,7 +1250,7 @@ class TicketController extends Controller
                     $ticket->agent_id = $selectedAgent->id;
                     $ticket->save();
                     $assignedCount++;
-                    $currentCounts[$selectedAgent->id]++;
+                    $currentCounts[$selectedAgent->id] = ($currentCounts[$selectedAgent->id] ?? 0) + 1;
 
                     as_enqueue_async_action('fluent_support/async_agent_assigned_to_ticket', [
                         $selectedAgent->id, $ticket->id, $agent->id, $previousAgentId
@@ -1314,6 +1279,65 @@ class TicketController extends Controller
                 return [
                     'message' => __('Selected tags has been added to tickets', 'fluent-support')
                 ];
+            } else if ($action == 'remove_tags') {
+                $tagIds = $request->get('tag_ids', null);
+                $tags = array_filter(array_map('absint', is_array($tagIds) ? $tagIds : []));
+
+                if (!$tags) {
+                    throw new \Exception(esc_html__('Please select tags to remove', 'fluent-support'), 422);
+                }
+
+                $query->get()->each(function ($ticket) use ($tags) {
+                    $ticket->detachTags($tags);
+                });
+
+                return [
+                    'message' => __('Selected tags have been removed from the tickets', 'fluent-support')
+                ];
+            } else if ($action == 'change_priority') {
+                $priority = $request->getSafe('priority', 'sanitize_text_field');
+
+                if (!array_key_exists($priority, Helper::adminTicketPriorities())) {
+                    throw new \Exception(esc_html__('Invalid ticket priority.', 'fluent-support'), 422);
+                }
+
+                return [
+                    'message' => sprintf(
+                        /* translators: %d is the number of tickets whose priority changed */
+                        __('Priority changed on %d tickets.', 'fluent-support'),
+                        $this->bulkSetProperty($query, 'priority', $priority)
+                    )
+                ];
+            } else if ($action == 'change_product') {
+                $productId = $request->getSafe('product_id', 'intval');
+
+                if (!$productId || !Product::where('id', $productId)->exists()) {
+                    throw new \Exception(esc_html__('Invalid product.', 'fluent-support'), 422);
+                }
+
+                return [
+                    'message' => sprintf(
+                        /* translators: %d is the number of tickets whose product changed */
+                        __('Product changed on %d tickets.', 'fluent-support'),
+                        $this->bulkSetProperty($query, 'product_id', $productId)
+                    )
+                ];
+            } else if ($action == 'reopen_tickets') {
+                // Only closed tickets reopen; the rest are left as they are.
+                $tickets = $query->where('status', 'closed')->get();
+                $ticketService = new TicketService();
+
+                foreach ($tickets as $ticket) {
+                    $ticketService->reopen($ticket, $agent);
+                }
+
+                return [
+                    'message' => sprintf(
+                        /* translators: %d is the number of tickets reopened */
+                        __('%d tickets have been reopened.', 'fluent-support'),
+                        count($tickets)
+                    )
+                ];
             }
 
             throw new \Exception(esc_html__('Sorry no action found as available', 'fluent-support'));
@@ -1325,7 +1349,32 @@ class TicketController extends Controller
     }
 
     /**
-     * deleteTicket method will delete a ticket
+     * Set one column on every ticket the bulk query matches, skipping tickets
+     * that already have the value.
+     *
+     * @param \FluentSupport\Framework\Database\Orm\Builder $query
+     * @param string $column
+     * @param mixed $value
+     * @return int Number of tickets changed.
+     */
+    protected function bulkSetProperty($query, $column, $value)
+    {
+        $changed = 0;
+
+        /** @var Ticket $ticket */
+        foreach ($query->get() as $ticket) {
+            if ($ticket->{$column} == $value) {
+                continue;
+            }
+            $ticket->{$column} = $value;
+            $ticket->save();
+            $changed++;
+        }
+
+        return $changed;
+    }
+
+    /**
      * @param int $ticket_id
      * @return array
      */
@@ -1349,17 +1398,13 @@ class TicketController extends Controller
     }
 
     /**
-     * doBulkReplies method will create response for bulk tickets
-     * This function will get ticket ids, content, attachment etc and create response for tickets
      * @param Request $request
-     * @param Conversation $conversation
      * @return array
      * @throws \Exception
      */
     public function doBulkReplies(Request $request)
     {
         try {
-            // Sanitize all request data before validation
             $requestData = $request->all();
             $data = [];
             foreach ($requestData as $key => $value) {
@@ -1381,13 +1426,11 @@ class TicketController extends Controller
                 'ticket_ids' => 'required|array'
             ]);
 
-            //Get logged in agent information
             $agent = Helper::getAgentByUserId();
             $ticketIds = array_filter($data['ticket_ids'], 'absint');
 
             $query = Ticket::whereIn('id', $ticketIds)->where('status', '!=', 'closed');
 
-            // Scope to tickets the agent may access (visibility + mailbox restrictions).
             (new AgentTicketAccess())->applyAccessScope($query, $agent);
 
             $tickets = $query->get();
@@ -1402,7 +1445,6 @@ class TicketController extends Controller
                 'close_ticket'      => Arr::get($data, 'close_ticket'),
             ];
 
-            //If request with file attachments
             $attachmentHashes = Arr::get($data, 'attachments', []);
             $attachments = false;
             if ($attachmentHashes) {
@@ -1451,11 +1493,8 @@ class TicketController extends Controller
     }
 
     /**
-     * deleteResponse method will remove a response from ticket by ticket id and response id
-     * @param Request $request
-     * @param Conversation $conversation
-     * @param $ticket_id
-     * @param $response_id
+     * @param int $ticket_id
+     * @param int $response_id
      * @return array
      */
     public function deleteResponse($ticket_id, $response_id)
@@ -1464,15 +1503,12 @@ class TicketController extends Controller
             $ticket = Ticket::findOrFail($ticket_id);
 
             if (in_array($ticket->mailbox_id, PermissionManager::getRestrictedMailboxIds())) {
-                throw new \Exception(esc_html__('Ticket cannot be fetched due to restricted mailbox', 'fluent-support'));
+                throw new \Exception(esc_html__('Ticket cannot be fetched due to restricted mailbox', 'fluent-support'), 403);
             }
 
-            // The caller must have access to this specific ticket (visibility +
-            // ownership + mailbox), not merely a global manage capability.
             $this->ensureCanAccessTicket($ticket);
 
-            // Deleting a response always requires the explicit delete capability,
-            // mirroring deleteTicket(). Assignment alone is not sufficient.
+            // Being assigned to the ticket isn't enough to delete a response.
             if (!PermissionManager::currentUserCan('fst_delete_tickets')) {
                 throw new \Exception(
                     esc_html__('Sorry, you do not have permission to delete this response.', 'fluent-support')
@@ -1497,8 +1533,7 @@ class TicketController extends Controller
     }
 
     /**
-     * updateResponse method will update ticket response using ticket and response id
-     * @param Request $request
+     * @param TicketResponseRequest $request
      * @param int $ticket_id
      * @param int $response_id
      * @return array
@@ -1510,11 +1545,9 @@ class TicketController extends Controller
             $ticket = Ticket::findOrFail($ticket_id);
 
             if (in_array($ticket->mailbox_id, PermissionManager::getRestrictedMailboxIds())) {
-                throw new \Exception(esc_html__('Ticket cannot be fetched due to restricted mailbox', 'fluent-support'));
+                throw new \Exception(esc_html__('Ticket cannot be fetched due to restricted mailbox', 'fluent-support'), 403);
             }
 
-            // The caller must have access to this specific ticket (visibility +
-            // ownership + mailbox), not merely a global manage capability.
             $this->ensureCanAccessTicket($ticket);
 
             $response = Conversation::where('id', $response_id)
@@ -1523,8 +1556,6 @@ class TicketController extends Controller
                 ->firstOrFail();
             $agent = Helper::getAgentByUserId();
 
-            // Only agent-authored conversation types may be edited here. Customer
-            // replies and system entries must not be rewritten via this endpoint.
             $editableTypes = ['response', 'draft_response', 'note', 'internal_info'];
             if (!in_array($response->conversation_type, $editableTypes, true)) {
                 throw new \Exception(
@@ -1532,8 +1563,7 @@ class TicketController extends Controller
                 );
             }
 
-            // Customer messages share the 'response' type but are authored by a
-            // customer person; they are never editable by an agent.
+            // Customer replies also use the 'response' type.
             if ($response->person && $response->person->person_type !== 'agent') {
                 throw new \Exception(
                     esc_html__('Sorry, you do not have permission to update this response.', 'fluent-support')
@@ -1545,21 +1575,18 @@ class TicketController extends Controller
             $canApproveDraft = PermissionManager::currentUserCan('fst_approve_draft_reply');
 
             if ($isDraft && !$isAuthor) {
-                // Another agent's draft can only be edited/approved by an approver.
                 if (!$canApproveDraft) {
                     throw new \Exception(
                         esc_html__('Sorry, You do not have permission to approve this draft response', 'fluent-support')
                     );
                 }
             } elseif (!$isAuthor && !PermissionManager::currentUserCan('fst_manage_other_tickets')) {
-                // Editing another agent's response requires manage-others capability.
                 throw new \Exception(
                     esc_html__('Sorry, you do not have permission to update this response.', 'fluent-support')
                 );
             }
 
-            // Request input is already unslashed at the boundary; unslashing again
-            // would strip literal backslashes out of the edited reply.
+            // Input is already unslashed. Unslashing again strips real backslashes.
             $content = wp_kses_post($request->getSafe('content', 'wp_kses_post'));
             $response->content = $content;
 
@@ -1620,39 +1647,14 @@ class TicketController extends Controller
 
     protected function approveDraftConversation($ticket, $response, $person, $content)
     {
-        $resetWaitingSince = apply_filters('fluent_support/reset_waiting_since', true, $content);
-
-        $response->content = $content;
-        $response->conversation_type = 'response';
-        $response->created_at = current_time('mysql');
-        $response->save();
-
-        if ($person->person_type == 'agent' && $ticket->status == 'new') {
-            $ticket->status = 'active';
-            if ($ticket->created_at) {
-                $ticket->first_response_time = strtotime(current_time('mysql')) - strtotime($ticket->created_at);
-            } else {
-                $ticket->first_response_time = 300;
-            }
-        }
-
-        if ($resetWaitingSince) {
-            $ticket->last_agent_response = current_time('mysql');
-            $ticket->waiting_since = current_time('mysql');
-        }
-
-        $ticket->response_count += 1;
-        $ticket->save();
-
-        do_action('fluent_support/response_added_by_' . $person->person_type, $response, $ticket, $person);
-
-        return $response;
+        return (new ResponseService())->publishDraft($ticket, $response, $person, $content);
     }
 
     /**
-     * getLiveActivity method will return the activity in a ticket by agents
+     * Agents currently viewing the ticket.
+     *
      * @param Request $request
-     * @param $ticket_id
+     * @param int $ticket_id
      * @return array
      */
     public function getLiveActivity(Request $request, $ticket_id)
@@ -1675,9 +1677,10 @@ class TicketController extends Controller
     }
 
     /**
-     * removeLiveActivity method will remove activities that
+     * Remove the current agent from the ticket's live activity.
+     *
      * @param Request $request
-     * @param $ticket_id
+     * @param int $ticket_id
      * @return array
      */
     public function removeLiveActivity(Request $request, $ticket_id)
@@ -1701,9 +1704,8 @@ class TicketController extends Controller
     }
 
     /**
-     * addTag method will add tag in ticket by ticket id
      * @param Request $request
-     * @param $ticket_id
+     * @param int $ticket_id
      * @return array
      */
     public function addTag(Request $request, $ticket_id)
@@ -1727,9 +1729,10 @@ class TicketController extends Controller
     }
 
     /**
-     * detachTag method will remove all tags from tickets
-     * @param $ticket_id
-     * @param $tag_id
+     * Remove one tag from the ticket.
+     *
+     * @param int $ticket_id
+     * @param int $tag_id
      * @return array
      */
     public function detachTag($ticket_id, $tag_id)
@@ -1753,9 +1756,8 @@ class TicketController extends Controller
     }
 
     /**
-     * changeTicketCustomer method will update customer in a ticket
-     * This method will get ticket id and customer id as parameter, it will replace existing customer id with new
      * @param Request $request
+     * @param int $ticket_id
      * @return array
      */
     public function changeTicketCustomer(Request $request, $ticket_id)
@@ -1767,9 +1769,8 @@ class TicketController extends Controller
             return $this->sendError(__('Invalid customer selected.', 'fluent-support'));
         }
 
-        // Rebinding a ticket to another customer exposes that customer's private
-        // data (profile, custom fields) through the ticket, so it requires the same
-        // sensitive-data capability that gates the customer routes.
+        // The ticket would expose the new customer's profile data, so this
+        // needs the same capability as the customer routes.
         if (!PermissionManager::currentUserCan('fst_sensitive_data')) {
             return $this->sendError(__('You do not have permission to change the ticket customer.', 'fluent-support'));
         }
@@ -1804,9 +1805,8 @@ class TicketController extends Controller
     }
 
     /**
-     * getTicketCustomData method will return the custom data by ticket id
      * @param Request $request
-     * @param $ticket_id
+     * @param int $ticket_id
      * @return array|array[]
      */
     public function getTicketCustomData(Request $request, $ticket_id)
@@ -1835,8 +1835,6 @@ class TicketController extends Controller
     }
 
     /**
-     * syncFluentCrmTags method will synchronize the tags with Fluent CRM by contact id
-     *This function will get contact id and tags as parameter, get existing tags from crm and updated added/removed tags
      * @param Request $request
      * @param FluentCRMServices $fluentCRMServices
      * @return array
@@ -1848,7 +1846,6 @@ class TicketController extends Controller
             'tags'       => $request->get('tags', null)
         ];
 
-        // Sanitize tags array if it's an array
         if (is_array($data['tags'])) {
             $data['tags'] = array_map('intval', $data['tags']);
         }
@@ -1863,8 +1860,6 @@ class TicketController extends Controller
     }
 
     /**
-     * This `syncFluentCrmLists` method will synchronize the lists with Fluent CRM by contact id
-     *  This method will get contact id and lists as parameter, get existing lists from crm and updated added/removed lists
      * @param Request $request
      * @param FluentCRMServices $fluentCRMServices
      * @return array
@@ -1877,7 +1872,6 @@ class TicketController extends Controller
             'lists'      => $request->get('lists', null, [])
         ];
 
-        // Sanitize lists array if it's an array
         if (is_array($data['lists'])) {
             $data['lists'] = array_map('intval', $data['lists']);
         }
@@ -1892,10 +1886,8 @@ class TicketController extends Controller
     }
 
     /**
-     * Get ticket essentials data based on the provided types.
-     *
-     * @param \Illuminate\Http\Request $request
-     * @return array The ticket essentials data.
+     * @param Request $request
+     * @return array
      */
     public function getTicketEssentials(Request $request)
     {

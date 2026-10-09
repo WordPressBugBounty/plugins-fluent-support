@@ -157,6 +157,14 @@ class AgentTicketAccess
         });
     }
 
+    // Full access scope, for rows that reach their ticket through a `ticket` relation.
+    public function applyAccessScopeViaTicket($query, $agent = null, $restrictions = null)
+    {
+        return $query->whereHas('ticket', function ($q) use ($agent, $restrictions) {
+            $this->applyAccessScope($q, $agent, $restrictions);
+        });
+    }
+
     protected function isMailboxRestricted($agent, $ticket, $restrictions = null)
     {
         $restrictedBoxes = $this->getRestrictedMailboxIds($agent, $restrictions);

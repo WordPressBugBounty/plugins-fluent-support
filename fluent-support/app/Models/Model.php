@@ -13,6 +13,23 @@ class Model extends BaseModel
         parent::__construct($attributes);
     }
 
+    /**
+     * Dates go out as stored: site time, "Y-m-d H:i:s", like every other date
+     * column. The framework default is an ISO UTC moment, which made
+     * created_at/updated_at the only dates in another format.
+     *
+     * @param \DateTimeInterface $date
+     * @return string
+     */
+    protected function serializeDate(\DateTimeInterface $date)
+    {
+        if ($date instanceof \DateTime || $date instanceof \DateTimeImmutable) {
+            $date = (clone $date)->setTimezone(wp_timezone());
+        }
+
+        return $date->format('Y-m-d H:i:s');
+    }
+
     public function getPerPage()
     {
         if (!isset($_REQUEST['per_page'])) {
