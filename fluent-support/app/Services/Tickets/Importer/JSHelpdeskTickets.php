@@ -2,6 +2,7 @@
 
 namespace FluentSupport\App\Services\Tickets\Importer;
 use FluentSupport\App\Services\Tickets\Importer\BaseImporter;
+use FluentSupport\App\Services\Helper;
 
 class JSHelpdeskTickets extends BaseImporter
 {
@@ -82,7 +83,7 @@ class JSHelpdeskTickets extends BaseImporter
                     'replies'                => $replies,
                     'source'                 => $this->handler,
                     'title'                  => $ticket->subject,
-                    'content'                => wp_kses_post($ticket->message),
+                    'content'                => wp_kses_post(Helper::decodeNonMarkupEntities($ticket->message)),
                     'mailbox_id'             => $this->mailbox->id,
                     'response_count'         => count($replies),
                     'status'                 => 'active',
@@ -140,7 +141,7 @@ class JSHelpdeskTickets extends BaseImporter
 
         foreach ($replies as $reply) {
             $formattedReplies[] = [
-                'content'           => wp_kses_post($reply->message),
+                'content'           => wp_kses_post(Helper::decodeNonMarkupEntities($reply->message)),
                 'conversation_type' => 'response',
                 'created_at'        => $reply->created,
                 'updated_at'        => $reply->created,

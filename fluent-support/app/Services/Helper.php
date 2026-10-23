@@ -42,6 +42,28 @@ class Helper
     }
 
     /**
+     * The email belongs to support staff: an agent, or a WP user who is an agent or
+     * an administrator. Such people are never offered or created as customers.
+     *
+     * @param string $email
+     * @return bool
+     */
+    public static function isSupportStaffEmail($email)
+    {
+        if (!$email) {
+            return false;
+        }
+
+        if (Agent::where('email', $email)->exists()) {
+            return true;
+        }
+
+        $user = get_user_by('email', $email);
+
+        return $user && (user_can($user, 'manage_options') || Agent::where('user_id', $user->ID)->exists());
+    }
+
+    /**
      * @return mixed
      */
     public static function customerTicketPriorities()
@@ -715,6 +737,29 @@ class Helper
     public static function getCustomerByID($customerid)
     {
         return Customer::where('id', $customerid)->first();
+    }
+
+    // Decode entities to characters before kses, which does not know HTML5-only
+    // names like &epsi; and mangles their leading & to &amp;. Entities that decode to
+    // anything containing markup (incl. two-char ones like &nvlt;) stay encoded.
+    public static function decodeNonMarkupEntities($content)
+    {
+        // An array or object (a malformed request) would cast to "Array" and log a warning.
+        if (!is_scalar($content) && $content !== null) {
+            return '';
+        }
+
+        return preg_replace_callback('/&(?:[a-zA-Z][a-zA-Z0-9]*|#[0-9]+|#[xX][0-9a-fA-F]+);/', function ($match) {
+            $char = html_entity_decode($match[0], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+            return strpbrk($char, '<>&"\'') === false ? $char : $match[0];
+        }, (string) $content);
+    }
+
+    /** Single-callable form of decodeNonMarkupEntities() + wp_kses_post(), for use as a request sanitize-rule value. */
+    public static function sanitizeHtmlContent($content)
+    {
+        return wp_kses_post(self::decodeNonMarkupEntities($content));
     }
 
     /** @internal Not called from core controllers — available for Pro/hook usage. */
@@ -1804,7 +1849,7 @@ class Helper
 
     private static function finalizeSignedTempImage($attachment, $ticketId, $contentType, $replyId, $personId)
     {
-        if (!$attachment || $attachment->driver !== 'local') {
+        if (!$attachment || $attachment->status === \FluentSupport\App\Services\Storage\StorageManager::STATUS_DELETING) {
             return false;
         }
 
@@ -1828,17 +1873,22 @@ class Helper
             return $attachment->ticket_id ? self::getAttachmentReferenceUrl($attachment) : false;
         }
 
-        if (!$attachment->file_path || !file_exists($attachment->file_path)) {
-            return false;
+        // Already pushed to remote storage when it was pasted: nothing to move,
+        // but it must be marked inline or the abandoned-upload cleanup deletes it.
+        if ($attachment->driver === 'local') {
+            if (!$attachment->file_path || !file_exists($attachment->file_path)) {
+                return false;
+            }
+
+            $newFileInfo = UploadService::copyFileTicketFolder($attachment->file_path, $ticketId);
+            if (empty($newFileInfo['file_path'])) {
+                return false;
+            }
+
+            $attachment->file_path = $newFileInfo['file_path'];
+            $attachment->full_url = $newFileInfo['url'];
         }
 
-        $newFileInfo = UploadService::copyFileTicketFolder($attachment->file_path, $ticketId);
-        if (empty($newFileInfo['file_path'])) {
-            return false;
-        }
-
-        $attachment->file_path = $newFileInfo['file_path'];
-        $attachment->full_url = $newFileInfo['url'];
         $attachment->ticket_id = $attachment->ticket_id ?: $ticketId;
         $attachment->status = 'inline';
 

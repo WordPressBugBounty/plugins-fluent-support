@@ -2,6 +2,8 @@
 
 namespace FluentSupport\App\Services\Tickets\Importer;
 
+use FluentSupport\App\Services\Helper;
+
 class SupportCandyTickets extends BaseImporter
 {
     protected $handler = 'support-candy';
@@ -108,7 +110,7 @@ class SupportCandyTickets extends BaseImporter
                     'replies'                => $replies,
                     'source'                 => $this->handler,
                     'title'                  => $ticket->subject,
-                    'content'                => wp_kses_post($ticket->body),
+                    'content'                => wp_kses_post(Helper::decodeNonMarkupEntities($ticket->body)),
                     'mailbox_id'             => $this->mailbox->id,
                     'response_count'         => count($replies),
                     'status'                 => 'active',

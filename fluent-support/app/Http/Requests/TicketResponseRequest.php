@@ -31,7 +31,7 @@ class TicketResponseRequest extends RequestGuard
         $data = $this->all();
 
         $sanitizeRules = [
-            'content' => 'wp_kses_post',
+            'content' => '\FluentSupport\App\Services\Helper::sanitizeHtmlContent',
             'conversation_type' => 'sanitize_text_field',
             'close_ticket' => 'sanitize_text_field',
             'ticket_id' => 'intval',

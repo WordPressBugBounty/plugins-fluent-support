@@ -113,6 +113,7 @@ class NotificationQueryService
         $query->whereHas('ticket', function ($ticketQuery) {
             do_action_ref_array('fluent_support/tickets_query_by_permission_ref', [&$ticketQuery, false]);
             do_action_ref_array('fluent_support\main_tickets_query', [&$ticketQuery, []]);
+            do_action_ref_array('fluent_support/main_tickets_query', [&$ticketQuery, []]);
         });
     }
 }

@@ -154,7 +154,7 @@ class CustomerPortalController extends Controller
 
         $defaultData = [
             'ticket_title'   => $request->getSafe('title', 'sanitize_text_field'),
-            'ticket_content' => $request->getSafe('content', 'wp_kses_post')
+            'ticket_content' => wp_kses_post(Helper::decodeNonMarkupEntities($request->get('content')))
         ];
 
         if ($request->has('product_id')) {
@@ -185,7 +185,7 @@ class CustomerPortalController extends Controller
         $data = $this->validate($request->get(), $dataRules['required_fields'], $dataRules['error_messages']);
 
         $data['title'] = sanitize_text_field($data['title']);
-        $data['content'] = wp_kses_post($data['content']);
+        $data['content'] = wp_kses_post(Helper::decodeNonMarkupEntities($data['content']));
         $data['custom_data'] = $customData;
 
         $onBehalf = $this->sanitizeOnBehalf($request);

@@ -7,6 +7,7 @@ use FluentSupport\App\Models\Attachment;
 use FluentSupport\App\Models\Conversation;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Includes\UploadService;
+use FluentSupport\App\Services\Storage\StorageManager;
 use FluentSupport\Framework\Support\Arr;
 
 class ResponseService
@@ -40,7 +41,7 @@ class ResponseService
 
         // Input is already unslashed (or was never slashed, for API/MCP callers).
         // Don't unslash again or literal backslashes are lost.
-        $content = wp_kses_post($data['content']);
+        $content = wp_kses_post(Helper::decodeNonMarkupEntities($data['content']));
         $resetWaitingSince = apply_filters('fluent_support/reset_waiting_since', true, $content);
         $content = apply_filters('fluent_support/response_content_before_use_anywhere', $content);
         $response = [
@@ -120,17 +121,33 @@ class ResponseService
             $ticket->total_close_time = current_time('timestamp') - strtotime($ticket->created_at);
             $closed = true;
 
-            $internalNote = __('Ticket has been closed', 'fluent-support');
+            /* translators: an activity line; the ticket thread shows the person's name in front of it ("Sarah closed this ticket") */
+            $internalNote = __('closed this ticket', 'fluent-support');
 
             $internalNote = apply_filters('fluent_support/ticket_close_internal_note', $internalNote, $ticket);
 
+            /*
+             * Source of the close activity line. 'automatic' or 'automation' shows it as a system
+             * event rather than something the replying agent did.
+             *
+             * @param string $source Empty for a close by the person replying.
+             * @param object $ticket
+             */
+            $closeSource = apply_filters('fluent_support/ticket_close_activity_source', '', $ticket);
+
             if ($internalNote) {
-                Conversation::create([
+                $activity = [
                     'ticket_id'         => $ticket->id,
                     'person_id'         => $person->id,
                     'conversation_type' => 'internal_info',
                     'content'           => $internalNote
-                ]);
+                ];
+
+                if ($closeSource) {
+                    $activity['source'] = $closeSource;
+                }
+
+                Conversation::create($activity);
             }
         }
 
@@ -146,11 +163,8 @@ class ResponseService
                 ->get();
 
             if (!$attachments->isEmpty()) {
-                $storageDriver = Helper::getUploadDriverKey();
                 foreach ($attachments as $attachment) {
-                    if ($storageDriver != 'local') {
-                        do_action_ref_array('fluent_support/finalize_file_upload_' . $storageDriver, [&$attachment, $ticket->id]);
-                    }
+                    StorageManager::finalize($attachment, $ticket->id);
 
                     if ($attachment->driver == 'local') {
                         $newFileInfo = UploadService::copyFileTicketFolder($attachment->file_path, $ticket->id);

@@ -38,14 +38,28 @@ class Model extends BaseModel
 
         if (isset($_REQUEST['nonce'])) {
             $nonceAction = (defined('REST_REQUEST') && REST_REQUEST) ? 'wp_rest' : 'fluent-support';
-            
+
             if (!wp_verify_nonce(sanitize_text_field(wp_unslash($_REQUEST['nonce'])), $nonceAction)) {
                 return 15;
             }
-        } elseif (is_admin() || wp_doing_ajax() || (defined('REST_REQUEST') && REST_REQUEST)) {
-            return intval(sanitize_text_field(wp_unslash($_REQUEST['per_page']))) ?? 15;
         }
 
-        return intval(sanitize_text_field(wp_unslash($_REQUEST['per_page'])));
+        $perPage = intval(sanitize_text_field(wp_unslash($_REQUEST['per_page'])));
+
+        // Zero or less would divide by zero in the paginator.
+        if ($perPage < 1) {
+            return 15;
+        }
+
+        /*
+         * The largest page size a paginated list returns. Without a cap one request
+         * could return a whole table. 150 is the largest size the admin UI offers.
+         *
+         * @since 2.4.7
+         * @param int $maxPerPage
+         */
+        $maxPerPage = (int) apply_filters('fluent_support/max_per_page', 150);
+
+        return min($perPage, max(1, $maxPerPage));
     }
 }

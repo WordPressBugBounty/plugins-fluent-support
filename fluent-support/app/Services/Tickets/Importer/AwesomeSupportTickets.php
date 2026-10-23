@@ -104,7 +104,7 @@ class AwesomeSupportTickets extends BaseImporter
                     'replies'                => $replies,
                     'source'                 => sanitize_text_field($this->handler),
                     'title'                  => sanitize_text_field($ticket->post_title),
-                    'content'                => wp_kses_post($ticket->post_content),
+                    'content'                => wp_kses_post(Helper::decodeNonMarkupEntities($ticket->post_content)),
                     'mailbox_id'             => intval($this->mailbox->id),
                     'response_count'         => count($replies),
                     'status'                 => 'active',

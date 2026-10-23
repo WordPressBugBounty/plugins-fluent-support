@@ -9,6 +9,7 @@ use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Includes\FileSystem;
 use FluentSupport\App\Services\Includes\UploadService;
+use FluentSupport\App\Services\Storage\StorageManager;
 
 /**
  * Files an agent sends through MCP as base64. They become in-active attachments
@@ -124,6 +125,7 @@ class AttachmentStager
                 'file_path' => $put['file'],
                 'full_url'  => esc_url($put['url']),
                 'title'     => $name,
+                'file_size' => (int) @filesize($put['file']),
                 'driver'    => 'local',
                 'status'    => 'in-active',
                 'settings'  => [
@@ -136,8 +138,7 @@ class AttachmentStager
 
             // The same hooks the ticket view's uploader fires, so cloud drivers take over.
             do_action('fluent_support/attachment_uploaded_as_temp', $attachment, $ticket->id);
-            $driver = Helper::getUploadDriverKey();
-            do_action_ref_array('fluent_support/attachment_uploaded_as_temp_' . $driver, [&$attachment, $ticket->id]);
+            StorageManager::afterTempUpload($attachment, $ticket->id);
         }
 
         return $hashes;
@@ -223,6 +224,9 @@ class AttachmentStager
         $stored = Attachment::whereIn('id', $ids)->get();
 
         Attachment::purgeAttachments($stored);
-        Attachment::whereIn('id', $ids)->delete();
+        // Rows of remote files stay marked `deleting` for the delete job.
+        Attachment::whereIn('id', $ids)
+            ->where('status', '!=', StorageManager::STATUS_DELETING)
+            ->delete();
     }
 }

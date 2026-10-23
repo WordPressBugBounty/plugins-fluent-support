@@ -128,7 +128,7 @@ class FreshDeskTickets extends BaseImporter
 
                 $formattedTickets[] = [
                     'title' => sanitize_text_field($ticket->subject),
-                    'content' => wp_kses_post($ticket->description),
+                    'content' => wp_kses_post(Helper::decodeNonMarkupEntities($ticket->description)),
                     'origin_id' => intval($ticket->id),
                     'source' => sanitize_text_field($this->handler),
                     'customer' => $this->fetchPerson($singleTicket->requester),
@@ -169,7 +169,7 @@ class FreshDeskTickets extends BaseImporter
         $this->setResponseCount(count($replies));
         foreach ($replies as $reply) {
             $ticketReply = [
-                'content' => wp_kses_post($reply->body),
+                'content' => wp_kses_post(Helper::decodeNonMarkupEntities($reply->body)),
                 'conversation_type' => ($reply->source == 2) ? 'note' : 'response',
                 'created_at' => $reply->created_at ? gmdate('Y-m-d h:i:s', strtotime($reply->created_at)) : null,
                 'updated_at' => $reply->updated_at ? gmdate('Y-m-d h:i:s', strtotime($reply->updated_at)) : null,

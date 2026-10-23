@@ -3,9 +3,13 @@
 namespace FluentSupport\App\Hooks\Handlers;
 
 use FluentSupport\App\Models\Attachment;
+use FluentSupport\App\Models\Conversation;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Modules\PermissionManager;
+use FluentSupport\App\Services\CustomerPortalService;
 use FluentSupport\App\Services\EmailClaimService;
 use FluentSupport\App\Services\Helper;
+use FluentSupport\App\Services\Storage\StorageManager;
 use FluentSupport\Framework\Support\Arr;
 
 /**
@@ -174,23 +178,30 @@ class ExternalPages
 
         $attachment = $this->getAttachmentByHash($attachmentHash);
 
-        if (!$attachment) {
+        // Rows waiting for the delete job belong to deleted tickets and replies.
+        if (!$attachment || $attachment->status === StorageManager::STATUS_DELETING) {
             wp_die(esc_html__('Invalid attachment hash.', 'fluent-support'), esc_html__('Not Found', 'fluent-support'), ['response' => 404]);
         }
 
         // Inline (pasted) images skip the signature because they are already embedded in emails.
+        // A missing or expired signature (e.g. an old email) falls back to who is opening it.
         if ($attachment->status !== 'inline' && !$this->validateAttachmentSignature($attachment)) {
-            $dieMessage = esc_html__('Sorry, Your secure sign is invalid, Please reload the previous page and get new signed url', 'fluent-support');
-            wp_die(esc_html($dieMessage), esc_html__('Forbidden', 'fluent-support'), ['response' => 403]);
+            if (!$this->canViewWithoutSignature($attachment)) {
+                if (!get_current_user_id()) {
+                    $this->redirectToLogin($attachment);
+                }
+
+                $dieMessage = esc_html__('Sorry, you do not have access to this file.', 'fluent-support');
+                wp_die(esc_html($dieMessage), esc_html__('Forbidden', 'fluent-support'), ['response' => 403]);
+            }
+
+            // Served by who is asking, not by the URL: keep shared caches out of it.
+            nocache_headers();
+            header('Cache-Control: private, no-store, max-age=0');
         }
 
         if ('local' !== $attachment->driver) {
-            $fileUrl = apply_filters('fluent_support/external_attachment_url', $attachment->full_url, $attachment);
-            if (!empty($fileUrl)) {
-                $this->redirectToExternalAttachment($fileUrl);
-            } else {
-                die('File could not be found');
-            }
+            StorageManager::serve($attachment);
         }
 
         if (!file_exists($attachment->file_path)) {
@@ -230,7 +241,97 @@ class ExternalPages
             return false;
         }
 
+        // Email links are also bound to the ticket hash, so rotating it (customer change) revokes them.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public endpoint uses signature validation instead of nonces
+        if (isset($_REQUEST['sv']) && $_REQUEST['sv'] === '3') {
+            $ticketHash = $attachment->ticket_id ? (string) Ticket::where('id', $attachment->ticket_id)->value('hash') : '';
+            return hash_equals(Attachment::ticketSignature($attachment->id, (int) $expires, $ticketHash), $secureSign);
+        }
+
         return hash_equals(Attachment::signature($attachment->id, (int) $expires), $secureSign);
+    }
+
+    /**
+     * Access check for a link whose signature is missing or has expired:
+     *  - an agent who can access the ticket (any attachment, notes included);
+     *  - the customer who owns the ticket and may still use the portal, or a matching
+     *    hash-signed ticket link when those are on, for attachments customers can see;
+     *  - the uploader, for a temporary upload (not on a ticket yet, or on a reply or
+     *    note still being written).
+     */
+    private function canViewWithoutSignature($attachment)
+    {
+        $ticket = $attachment->ticket_id ? Ticket::find($attachment->ticket_id) : null;
+
+        if ($attachment->ticket_id && !$ticket) {
+            return false;
+        }
+
+        if ($ticket && get_current_user_id() && Helper::getCurrentAgent()) {
+            return PermissionManager::canAccessTicket($ticket);
+        }
+
+        // Not on a ticket yet, or a reply or note still being written: only the uploader.
+        if (!$ticket || $attachment->status === 'in-active') {
+            $person = Helper::getCurrentPerson();
+            return $person && $attachment->person_id && $attachment->person_id == $person->id;
+        }
+
+        if (!$this->isVisibleToCustomer($attachment)) {
+            return false;
+        }
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public endpoint uses hash validation instead of nonces
+        $ticketHash = isset($_REQUEST['fst_ticket']) ? sanitize_text_field(wp_unslash($_REQUEST['fst_ticket'])) : '';
+        if ($ticketHash && $ticket->hash && Helper::isPublicSignedTicketEnabled()
+            && hash_equals((string) $ticket->hash, $ticketHash)) {
+            return true;
+        }
+
+        $customer = get_current_user_id() ? Helper::getCurrentCustomer() : null;
+        if (!$customer || $ticket->customer_id != $customer->id) {
+            return false;
+        }
+
+        // Same rules as the portal (blocked customers, add-on filters).
+        try {
+            return (bool) (new CustomerPortalService())->checkCustomerTicketAccess($customer, $ticket);
+        } catch (\Exception $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Ticket-level files and files on replies customers see; never notes or drafts.
+     */
+    private function isVisibleToCustomer($attachment)
+    {
+        if (!$attachment->conversation_id) {
+            return true;
+        }
+
+        $type = Conversation::where('id', $attachment->conversation_id)
+            ->where('ticket_id', $attachment->ticket_id)
+            ->value('conversation_type');
+
+        return in_array($type, ['response', 'ticket_merge_activity', 'ticket_split_activity'], true);
+    }
+
+    private function redirectToLogin($attachment)
+    {
+        // Back to the same file; after login the access check lets them in.
+        $currentUrl = add_query_arg(['fst_file' => $attachment->file_hash], site_url('/index.php'));
+
+        /**
+         * Where to send a logged-out visitor whose attachment link has expired.
+         *
+         * @param string $loginUrl
+         * @param string $currentUrl The attachment URL to return to.
+         */
+        $loginUrl = apply_filters('fluent_support/attachment_login_url', wp_login_url($currentUrl), $currentUrl);
+
+        wp_safe_redirect($loginUrl);
+        exit();
     }
 
     private function handleInvalidTicket()

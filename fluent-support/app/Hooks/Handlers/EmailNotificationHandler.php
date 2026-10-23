@@ -52,22 +52,9 @@ class EmailNotificationHandler
                 'ticket'    => $ticket
             ]);
 
-            $attachments = [];
+            $files = $emailSettings['send_attachments'] == 'yes' ? $ticket->attachments : null;
 
-            if ($emailSettings['send_attachments'] == 'yes' && ($files = $ticket->attachments)) {
-                foreach ($files as $file) {
-                    if ($file->driver == 'local') {
-                        $filePath = $file->file_path;
-                    } else {
-                        $filePath = Arr::get($file->settings, 'local_temp_path');
-                    }
-                    if (file_exists($filePath)) {
-                        $attachments[] = $filePath;
-                    }
-                }
-            }
-
-            Mailer::send($customer->email, $subject, $emailBody, $headers, $attachments);
+            Mailer::sendWithFiles($customer->email, $subject, $emailBody, $headers, $files);
         }
 
         // let's send email to admin if enabled
@@ -99,24 +86,9 @@ class EmailNotificationHandler
 
             $headers = self::automatedHeaders($mailbox->getMailerHeader());
 
-            $attachments = [];
+            $files = $emailSettings['send_attachments'] == 'yes' ? $ticket->attachments : null;
 
-            if ($emailSettings['send_attachments'] == 'yes' && ($files = $ticket->attachments)) {
-                foreach ($files as $file) {
-
-                    if ($file->driver == 'local') {
-                        $filePath = $file->file_path;
-                    } else {
-                        $filePath = Arr::get($file->settings, 'local_temp_path');
-                    }
-                    if (file_exists($filePath)) {
-                        $attachments[] = $filePath;
-                    }
-
-                }
-            }
-
-            Mailer::send($mailTo, $subject, $emailBody, $headers, $attachments);
+            Mailer::sendWithFiles($mailTo, $subject, $emailBody, $headers, $files, false);
         }
     }
 
@@ -173,22 +145,9 @@ class EmailNotificationHandler
                 'hook_type' => 'ticket_replied_by_agent_email_to_customer',
                 'ticket'    => $ticket
             ]);
-            $attachments = [];
+            $files = $emailSettings['send_attachments'] == 'yes' ? $response->attachments : null;
 
-            if ($emailSettings['send_attachments'] == 'yes' && ($files = $response->attachments)) {
-                foreach ($files as $file) {
-                    if ($file->driver == 'local') {
-                        $filePath = $file->file_path;
-                    } else {
-                        $filePath = Arr::get($file->settings, 'local_temp_path');
-                    }
-                    if (file_exists($filePath)) {
-                        $attachments[] = $filePath;
-                    }
-                }
-            }
-
-            Mailer::send($customer->email, $subject, $emailBody, $headers, $attachments);
+            Mailer::sendWithFiles($customer->email, $subject, $emailBody, $headers, $files);
         }
     }
 
@@ -284,22 +243,9 @@ class EmailNotificationHandler
             ]);
 
             $headers = self::automatedHeaders($mailbox->getMailerHeader());
-            $attachments = [];
+            $files = $emailSettings['send_attachments'] == 'yes' ? $response->attachments : null;
 
-            if ($emailSettings['send_attachments'] == 'yes' && ($files = $response->attachments)) {
-                foreach ($files as $file) {
-                    if ($file->driver == 'local') {
-                        $filePath = $file->file_path;
-                    } else {
-                        $filePath = Arr::get($file->settings, 'local_temp_path');
-                    }
-                    if (file_exists($filePath)) {
-                        $attachments[] = $filePath;
-                    }
-                }
-            }
-
-            Mailer::send($emailTo, $subject, $emailBody, $headers, $attachments);
+            Mailer::sendWithFiles($emailTo, $subject, $emailBody, $headers, $files, false);
         }
     }
 
@@ -395,22 +341,9 @@ class EmailNotificationHandler
                 'ticket'    => $ticket
             ]);
 
-            $attachments = [];
+            $files = $emailSettings['send_attachments'] == 'yes' ? $ticket->attachments : null;
 
-            if ($emailSettings['send_attachments'] == 'yes' && ($files = $ticket->attachments)) {
-                foreach ($files as $file) {
-                    if ($file->driver == 'local') {
-                        $filePath = $file->file_path;
-                    } else {
-                        $filePath = Arr::get($file->settings, 'local_temp_path');
-                    }
-                    if (file_exists($filePath)) {
-                        $attachments[] = $filePath;
-                    }
-                }
-            }
-
-            Mailer::send($customer->email, $subject, $emailBody, $headers, $attachments);
+            Mailer::sendWithFiles($customer->email, $subject, $emailBody, $headers, $files);
         }
     }
 
@@ -457,7 +390,7 @@ class EmailNotificationHandler
                 'ticket'    => $ticket
             ]);
 
-            $attachments = [];
+            $files = null;
 
             if ($emailSettings['send_attachments'] == 'yes') {
                 $files = $response->attachments;
@@ -467,20 +400,9 @@ class EmailNotificationHandler
                 if ((!$files || $files->isEmpty()) && $ticket->attachments) {
                     $files = $ticket->attachments;
                 }
-
-                foreach ($files as $file) {
-                    if ($file->driver == 'local') {
-                        $filePath = $file->file_path;
-                    } else {
-                        $filePath = Arr::get($file->settings, 'local_temp_path');
-                    }
-                    if (file_exists($filePath)) {
-                        $attachments[] = $filePath;
-                    }
-                }
             }
 
-            Mailer::send($customer->email, $subject, $emailBody, $headers, $attachments);
+            Mailer::sendWithFiles($customer->email, $subject, $emailBody, $headers, $files);
         }
     }
 

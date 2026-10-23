@@ -28,6 +28,7 @@ $router->prefix('tickets')->withPolicy('AgentTicketPolicy')->group(function ($ro
     $router->get('agent_performance', 'AgentController@agentPerformance');
     $router->get('/', 'TicketController@index');
     $router->post('/', 'TicketController@createTicket');
+    $router->get('/sidebar-counts', 'TicketController@getSidebarCounts');
     $router->get('/label-search', 'TicketController@fetchLabelSearch');
     $router->post('/label-search', 'TicketController@storeOrUpdateLabelSearch');
     $router->delete('/{label_search_id}/label-search', 'TicketController@deleteLabelSearch')->int('label_search_id');
@@ -87,7 +88,6 @@ $router->prefix('tickets')->withPolicy('AgentTicketPolicy')->group(function ($ro
 
     $router->get('ping', 'AgentController@ping');
     $router->get('ticket-essentials', 'TicketController@getTicketEssentials');
-    $router->get('agent-insights', 'AgentController@getAgentInsights');
 });
 
 $router->get('widgets', 'WidgetsController')->withPolicy('AgentTicketPolicy');
@@ -137,6 +137,8 @@ $router->prefix('settings')->withPolicy('AdminSettingsPolicy')->group(function (
     // Upload Settings
     $router->get('/remote-upload-settings', 'SettingsController@getRemoteUploadSettings');
     $router->post('/update-remote-upload-driver', 'SettingsController@updateRemoteUploadDriver');
+    $router->post('/remote-upload-options', 'SettingsController@updateRemoteUploadOptions');
+    $router->post('/remote-upload-retry', 'SettingsController@retryRemoteUploads');
 
     $router->get('/ai-integration', 'SettingsController@getAIProviderSettings');
     $router->post('/ai-integration', 'SettingsController@saveAIProviderSettings');
@@ -192,6 +194,7 @@ $router->prefix('customers')->withPolicy('CustomerPolicy')->group(function ($rou
     //We will remove this method.
     $router->delete('/{customer_id}', 'CustomerController@delete')->int('customer_id');
     $router->delete('/bulk-delete', 'CustomerController@bulkDelete');
+    $router->put('/bulk-status', 'CustomerController@bulkUpdateStatus');
 
     $router->post('/profile_image/{customer_id}', 'CustomerController@addOrUpdateProfileImage')->int('customer_id');
     $router->post('/reset_avatar/{customer}', 'CustomerController@resetAvatar')->int('customer');

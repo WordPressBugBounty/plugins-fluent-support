@@ -45,6 +45,24 @@ class CustomerPortalService
     }
 
     /**
+     * What a portal action (reply, close, re-open) returns about the ticket. The
+     * portal only reads the status; the loaded ticket can carry the customer row
+     * (the agents' note, IP, user id) and whatever relations the action hooks loaded.
+     *
+     * @param Ticket $ticket
+     * @return array
+     */
+    public static function ticketStatusSummary($ticket)
+    {
+        return [
+            'id'            => (int) $ticket->id,
+            'serial_number' => (int) $ticket->serial_number,
+            'status'        => $ticket->status,
+            'resolved_at'   => $ticket->resolved_at,
+        ];
+    }
+
+    /**
      * @param object $customer
      * @param string $requestedStatus
      * @param array|null $options
@@ -106,7 +124,7 @@ class CustomerPortalService
 
         // Already unslashed at the request boundary. Don't unslash again or literal backslashes are lost.
         $data['title'] = sanitize_text_field($data['title']);
-        $data['content'] = wp_kses_post($data['content']);
+        $data['content'] = wp_kses_post(Helper::decodeNonMarkupEntities($data['content']));
         $data['customer_id'] = $customer->id;
         $data['product_source'] = 'local';
         $data['mailbox_id'] = $this->resolveMailboxId($mailboxId);
@@ -178,7 +196,6 @@ class CustomerPortalService
             throw new \Exception(esc_html__('Please write a reply before sending.', 'fluent-support'));
         }
 
-        $responseData['ticket'] = Ticket::find($ticket->id);
         $responseData['response']->content = Helper::refreshSignedAttachmentUrls($responseData['response']->content, $ticket->id);
         $responseData['response']->load([
             'attachments' => function ($query) {
@@ -186,10 +203,15 @@ class CustomerPortalService
             }
         ]);
 
+        // The portal adds the reply to the thread, which shows the author's name and photo.
+        if ($responseData['response']->person) {
+            $responseData['response']->person->setVisible(['id', 'first_name', 'last_name', 'full_name', 'photo', 'person_type', 'title']);
+        }
+
         return [
             'message'  => __('Reply has been added', 'fluent-support'),
             'response' => $responseData['response'],
-            'ticket'   => self::hidePrivateTicketFields($responseData['ticket'])
+            'ticket'   => self::ticketStatusSummary(Ticket::find($ticket->id))
         ];
     }
 
@@ -209,7 +231,7 @@ class CustomerPortalService
 
         return [
             'message' => __('Ticket has been closed', 'fluent-support'),
-            'ticket'  => self::hidePrivateTicketFields((new TicketService())->close($ticket, $customer))
+            'ticket'  => self::ticketStatusSummary((new TicketService())->close($ticket, $customer))
         ];
     }
 
@@ -228,7 +250,7 @@ class CustomerPortalService
 
         return [
             'message' => __('Ticket has been opened again', 'fluent-support'),
-            'ticket'  => self::hidePrivateTicketFields((new TicketService())->reopen($ticket, $customer))
+            'ticket'  => self::ticketStatusSummary((new TicketService())->reopen($ticket, $customer))
         ];
     }
 

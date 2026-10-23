@@ -8,6 +8,7 @@ use FluentSupport\App\Models\MailBox;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Includes\UploadService;
+use FluentSupport\App\Services\Storage\StorageManager;
 use FluentSupport\Framework\Support\Arr;
 
 class TicketService
@@ -20,7 +21,11 @@ class TicketService
      * @return \FluentSupport\App\Models\Ticket
      */
 
-    public function close($ticket, $person, $internalNote = '', $silently = 'no')
+    /**
+     * @param string $source Marks the activity line; 'automatic' or 'automation' shows it as a
+     *                       system event instead of something $person did.
+     */
+    public function close($ticket, $person, $internalNote = '', $silently = 'no', $source = '')
     {
         if ($ticket->status != 'closed') {
             $ticket->status = 'closed';
@@ -35,15 +40,22 @@ class TicketService
             }
 
             if (!$internalNote) {
-                $internalNote = __('Ticket has been closed', 'fluent-support');
+                /* translators: an activity line; the ticket thread shows the person's name in front of it ("Sarah closed this ticket") */
+                $internalNote = __('closed this ticket', 'fluent-support');
             }
 
-            Conversation::create([
+            $activity = [
                 'ticket_id'         => $ticket->id,
                 'person_id'         => $person->id,
                 'conversation_type' => 'internal_info',
                 'content'           => $internalNote
-            ]);
+            ];
+
+            if ($source) {
+                $activity['source'] = $source;
+            }
+
+            Conversation::create($activity);
         }
 
         return $ticket;
@@ -69,7 +81,8 @@ class TicketService
                 'ticket_id'         => $ticket->id,
                 'person_id'         => $person->id,
                 'conversation_type' => 'internal_info',
-                'content'           => __('Ticket has been reopened', 'fluent-support')
+                /* translators: an activity line; the ticket thread shows the person's name in front of it ("Sarah reopened this ticket") */
+                'content'           => __('reopened this ticket', 'fluent-support')
             ]);
         }
 
@@ -92,15 +105,17 @@ class TicketService
     public function onAgentChange($ticket, $person)
     {
         do_action('fluent_support/ticket_agent_change', $ticket, $person);
+
         Conversation::create([
             'ticket_id'         => $ticket->id,
             'person_id'         => $person->id,
             'conversation_type' => 'internal_info',
+            // The thread shows who did it in front of the line ("Sarah assigned this ticket to Tom").
             'content'           => $ticket->agent->user_id !== $person->user_id
-                /* translators: %1$s is the name of the person who assigned the ticket, %2$s is the assigned agent's name */
-                ? sprintf(__('%1$s assigned %2$s to this ticket', 'fluent-support'), $person->full_name, $ticket->agent->full_name)
-                /* translators: %s is the agent's name */
-                : sprintf(__('%s assigned this ticket to themselves', 'fluent-support'), $person->full_name)
+                /* translators: an activity line shown after the assigner's name; %s is the assigned agent's name */
+                ? sprintf(__('assigned this ticket to %s', 'fluent-support'), '<strong>' . esc_html($ticket->agent->full_name) . '</strong>')
+                /* translators: an activity line shown after the agent's name ("Sarah assigned this ticket to themselves") */
+                : __('assigned this ticket to themselves', 'fluent-support')
         ]);
 
         return $person;
@@ -140,15 +155,9 @@ class TicketService
                 return $ticket;
             }
 
-            $storageDriver = Helper::getUploadDriverKey();
-
-            if ($storageDriver != 'local') {
-                foreach ($attachments as $attachment) {
-                    do_action_ref_array('fluent_support/finalize_file_upload_' . $storageDriver, [&$attachment, $ticket->id]);
-                }
-            }
-
             foreach ($attachments as $attachment) {
+                StorageManager::finalize($attachment, $ticket->id);
+
                 if ($attachment->driver == 'local') {
                     $newFileInfo = UploadService::copyFileTicketFolder($attachment->file_path, $ticket->id);
                     if ($newFileInfo) {
@@ -199,7 +208,7 @@ class TicketService
 
         // Already unslashed at the request boundary. Don't unslash again or literal backslashes are lost.
         $ticketData['title'] = sanitize_text_field($ticketData['title']);
-        $ticketData['content'] = wp_kses_post($ticketData['content']);
+        $ticketData['content'] = wp_kses_post(Helper::decodeNonMarkupEntities($ticketData['content']));
 
         if (!empty($ticketData['priority'])) {
             $ticketData['priority'] = sanitize_text_field($ticketData['priority']);
@@ -259,7 +268,7 @@ class TicketService
                     'ticket'   => $createdTicket,
                 ]);
 
-                $responseContent = wp_kses_post($responseContent);
+                $responseContent = wp_kses_post(Helper::decodeNonMarkupEntities($responseContent));
 
                 $agentResponse = Conversation::create([
                     'ticket_id'         => $createdTicket->id,

@@ -2,7 +2,8 @@
 
 namespace FluentSupport\App\Services\Tickets;
 
-use FluentSupport\App\Modules\StatModule;
+use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\TicketHelper;
 
 class TicketStats
@@ -50,9 +51,79 @@ class TicketStats
             [
                 'title' => __('Awaiting Replies', 'fluent-support'),
                 'url'   => esc_url_raw( $urlBase . 'tickets?status_type=open&waiting_for_reply=yes' ),
-                'number'=> StatModule::countAwaitingTickets(),
+                'number'=> $this->countAwaitingReply(),
                 'icon'  => 'el-icon-message'
             ]
         ]);
+    }
+
+    /**
+     * Open tickets waiting on an agent, among the ones the current user can see in the list.
+     *
+     * @return int
+     */
+    private function countAwaitingReply()
+    {
+        return (new AgentTicketAccess())->applyListScope(
+            Ticket::waitingOnly()->where('status', '!=', 'closed')
+        )->count();
+    }
+
+    /**
+     * Counts for the ticket list sidebar views, limited to the tickets the
+     * agent may see (visibility and mailbox restrictions).
+     *
+     * @param \FluentSupport\App\Models\Agent $agent The current user's agent; the visibility scope reads the current user.
+     * @return array{statuses: array, open: array, priorities: array}
+     */
+    public function getSidebarCounts($agent)
+    {
+        $byStatus = $this->scopeToAgent(
+            Ticket::query()->select('status')->selectRaw('COUNT(*) AS total')->groupBy('status'),
+            $agent
+        )->get()->pluck('total', 'status')->toArray();
+
+        $statuses = [];
+        foreach (Helper::ticketStatusGroups() as $groupName => $groupStatuses) {
+            // An empty group ("all") means every status.
+            $statuses[$groupName] = (int) array_sum($groupStatuses ? array_intersect_key($byStatus, array_flip($groupStatuses)) : $byStatus);
+        }
+
+        $openStatuses = Helper::getTkStatusesByGroupName('open') ?: ['new', 'active'];
+
+        // Same conditions as Ticket::scopeWaitingOnly().
+        $open = $this->scopeToAgent(
+            Ticket::query()
+                ->selectRaw('SUM(CASE WHEN agent_id = ? THEN 1 ELSE 0 END) AS mine', [(int) $agent->id])
+                ->selectRaw('SUM(CASE WHEN agent_id IS NULL THEN 1 ELSE 0 END) AS unassigned')
+                ->selectRaw("SUM(CASE WHEN last_agent_response < last_customer_response OR last_agent_response IS NULL OR status = 'new' THEN 1 ELSE 0 END) AS waiting")
+                ->whereIn('status', $openStatuses),
+            $agent
+        )->first();
+
+        $byPriority = $this->scopeToAgent(
+            Ticket::query()->select('priority')->selectRaw('COUNT(*) AS total')->whereIn('status', $openStatuses)->groupBy('priority'),
+            $agent
+        )->get()->pluck('total', 'priority')->toArray();
+
+        $priorities = [];
+        foreach (array_keys(Helper::adminTicketPriorities()) as $priority) {
+            $priorities[$priority] = (int) ($byPriority[$priority] ?? 0);
+        }
+
+        return [
+            'statuses'   => $statuses,
+            'open'       => [
+                'mine'       => (int) ($open ? $open->mine : 0),
+                'unassigned' => (int) ($open ? $open->unassigned : 0),
+                'waiting'    => (int) ($open ? $open->waiting : 0),
+            ],
+            'priorities' => $priorities,
+        ];
+    }
+
+    private function scopeToAgent($query, $agent)
+    {
+        return (new AgentTicketAccess())->applyListScope($query, $agent);
     }
 }

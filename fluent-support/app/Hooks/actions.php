@@ -42,6 +42,10 @@ $app->addAction('fluent_support_daily_tasks', 'CleanupHandler@initDailyTasks');
 $app->addAction('fluent_support_weekly_tasks', 'CleanupHandler@maybeMaintanceTask');
 
 $app->addAction('fluent_support/deleting_ticket', 'CleanupHandler@deleteTicketAttachments');
+
+// Background remote storage work (Action Scheduler)
+add_action(\FluentSupport\App\Services\Storage\StorageManager::PUSH_HOOK, ['\FluentSupport\App\Services\Storage\StorageManager', 'pushPending']);
+add_action(\FluentSupport\App\Services\Storage\StorageManager::DELETE_HOOK, ['\FluentSupport\App\Services\Storage\StorageManager', 'processDeleteQueue']);
 $app->addAction('fluent_support/ticket_closed', 'CleanupHandler@maybeDeleteAttachmentsOnClose');
 
 if(isset($_GET['fs_view'])) {

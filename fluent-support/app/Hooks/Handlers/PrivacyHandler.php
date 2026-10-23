@@ -272,7 +272,7 @@ class PrivacyHandler
     {
         $text = '';
         foreach ($attachments as $attachment) {
-            $text .= '<a href=' . esc_url($attachment->secureUrl) . '>' . esc_html($attachment->title) . '</a>, <br>';
+            $text .= '<a href=' . esc_url($attachment->emailUrl(true)) . '>' . esc_html($attachment->title) . '</a>, <br>';
         }
 
         return $text;
@@ -282,7 +282,7 @@ class PrivacyHandler
     {
         $text = '';
         foreach ($attachments as $attachment) {
-            $text .= '<a href=' . esc_url($attachment->secureUrl) . '>' . esc_html($attachment->title) . '</a>, <br>';
+            $text .= '<a href=' . esc_url($attachment->emailUrl(true)) . '>' . esc_html($attachment->title) . '</a>, <br>';
         }
 
         return $text;

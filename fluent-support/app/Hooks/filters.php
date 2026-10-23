@@ -23,6 +23,44 @@ add_filter('fluent_support/dashboard_notice', function ($messages) {
     return $messages;
 }, 100);
 
+// Remote storage uploads are failing: files are being kept on this server instead.
+add_filter('fluent_support/dashboard_notice', function ($messages) {
+    if (!\FluentSupport\App\Modules\PermissionManager::currentUserCan('fst_manage_settings')) {
+        return $messages;
+    }
+
+    $driver = \FluentSupport\App\Services\Helper::getUploadDriverKey();
+    if ($driver === 'local') {
+        return $messages;
+    }
+
+    $health = \FluentSupport\App\Services\Storage\StorageManager::getHealth($driver);
+    if (!$health['failed_uploads']) {
+        return $messages;
+    }
+
+    $settingsUrl = admin_url('admin.php?page=fluent-support#/settings/upload_integration');
+    $text = sprintf(
+        /* translators: 1: number of files, 2: error message */
+        _n(
+            '%1$d file could not be uploaded to your remote storage and was kept on this server. Last error: %2$s',
+            '%1$d files could not be uploaded to your remote storage and were kept on this server. Last error: %2$s',
+            $health['failed_uploads'],
+            'fluent-support'
+        ),
+        $health['failed_uploads'],
+        $health['last_error']
+    );
+
+    $messages .= '<div class="fs_alert_notification fs_alert_warning" style="border-radius: 8px; margin-bottom: 24px; max-width: 1360px; margin-left: auto; margin-right: auto;">
+        <div style="display: flex; gap: 8px; align-items: center; padding: 8px 8px 8px 16px;">
+            <p class="fs_alert_text">' . esc_html($text) . ' <a href="' . esc_url($settingsUrl) . '">' . esc_html__('Check storage settings', 'fluent-support') . '</a></p>
+        </div>
+    </div>';
+
+    return $messages;
+}, 110);
+
 add_filter('fluent_support/mail_to_customer_header', function ($headers, $data){
     return (new \FluentSupport\App\Hooks\Handlers\EmailNotificationHandler())->getMailerHeaderWithCc($headers, $data);
 }, 10, 2);

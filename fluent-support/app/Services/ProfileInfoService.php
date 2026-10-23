@@ -34,7 +34,8 @@ class ProfileInfoService
          *       'title'    => 'My Shop',
          *       'icon'     => 'ShoppingBag', // see WIDGET_ICONS in _StructuredWidget.vue
          *       'badges'   => [['text' => 'Subscribed', 'type' => 'success']], // success|warning|danger|info|primary
-         *       'stats'    => [ // tiles, two per row
+         *       'stats_style' => 'summary', // optional: first stat as a hero figure, the rest on one line
+         *       'stats'    => [ // tiles, two per row (or the summary above)
          *           ['label' => 'Lifetime Value', 'value' => '$748.00', 'url' => '...'],
          *           ['label' => 'Last Order', 'value' => '2026-01-09T08:30:00+00:00', 'type' => 'date'],
          *       ],
@@ -45,7 +46,12 @@ class ProfileInfoService
          *           ['label' => 'Recent Purchases', 'items' => [
          *               ['title' => 'Pro Plan', 'subtitle' => '5 Sites', 'detail' => '3 renewals', 'url' => '...',
          *                'meta' => '2026-01-09T08:30:00+00:00', 'meta_type' => 'date',
-         *                'badge' => ['text' => 'active', 'type' => 'success']],
+         *                'subtitle_meta' => '2026-01-09T08:30:00+00:00', 'subtitle_meta_type' => 'date', // right of the subtitle, absolute date
+         *                'reference' => ['text' => '#WPMN-254380', 'url' => '...'],    // invoice / order reference, before the badge
+         *                'badge' => ['text' => 'active', 'type' => 'success'],
+         *                'info' => 'Next renewal Oct 27, 2026',   // tooltip shown when the item is hovered
+         *                'refunded' => true,                       // strikes the price through; pair with a danger badge
+         *                'related' => []],                       // orders folded under this one (renewals): title, meta, subtitle, subtitle_meta, reference, badge
          *           ]],
          *           ['label' => 'Tags', 'tags' => ['VIP', 'Agency']],
          *       ],

@@ -23,6 +23,7 @@ use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\App\Services\Tickets\ResponseService;
 use FluentSupport\App\Models\AgentGroup;
 use FluentSupport\App\Services\Tickets\TicketService;
+use FluentSupport\App\Services\Tickets\TicketStats;
 use FluentSupport\App\Services\Integrations\FluentBooking\FluentBookingService;
 
 /**
@@ -131,6 +132,27 @@ class TicketController extends Controller
 
         $tickets = $ticketsModel->paginate();
 
+        // Pages can be walked to the end, so rows carry names and photos. Emails need
+        // fst_sensitive_data, as the Customers list does; without it the customer's
+        // email is on the single-ticket view only. Email and avatar stay loaded
+        // because the photo URL is built from them.
+        $personFields = ['id', 'first_name', 'last_name', 'full_name', 'photo'];
+        if (PermissionManager::currentUserCan('fst_sensitive_data')) {
+            $personFields[] = 'email';
+        }
+
+        foreach ($tickets as $ticket) {
+            if ($ticket->customer) {
+                $ticket->customer->setVisible($personFields);
+            }
+            if ($ticket->agent) {
+                $ticket->agent->setVisible($personFields);
+            }
+            if ($ticket->mailbox) {
+                $ticket->mailbox->setVisible(['id', 'name']);
+            }
+        }
+
         $perPage = $request->getSafe('per_page', 'intval', 15);
 
         // Small pages come from the board view, which shows live activity.
@@ -140,6 +162,26 @@ class TicketController extends Controller
 
         return [
             'tickets' => $tickets
+        ];
+    }
+
+    /**
+     * Counts for the ticket list sidebar views, limited to tickets the current agent can see.
+     *
+     * @return array
+     */
+    public function getSidebarCounts()
+    {
+        $agent = Helper::getAgentByUserId();
+
+        if (!$agent) {
+            return $this->sendError([
+                'message' => __('Sorry, you do not have permission to view tickets.', 'fluent-support')
+            ], 403);
+        }
+
+        return [
+            'counts' => (new TicketStats())->getSidebarCounts($agent)
         ];
     }
 
@@ -226,13 +268,30 @@ class TicketController extends Controller
         try {
             $agent = Helper::getAgentByUserId();
 
-            $ticketWith = $request->get('with');
-            $ticketWith = is_array($ticketWith) ? map_deep($ticketWith, 'sanitize_text_field') : null;
+            $defaultWith = ['customer', 'agent', 'product', 'mailbox', 'tags', 'attachments' => function ($q) {
+                $q->where('status', 'active');
+            }];
+
+            // `with` may only narrow the default relations. The access check covers this
+            // ticket alone, so a nested name like customer.tickets would expose tickets
+            // outside the agent's scope.
+            $requestedWith = $request->get('with');
+            $ticketWith = [];
+            if (is_array($requestedWith)) {
+                foreach ($requestedWith as $relation) {
+                    if (!is_string($relation)) {
+                        continue;
+                    }
+                    if (isset($defaultWith[$relation])) {
+                        $ticketWith[$relation] = $defaultWith[$relation];
+                    } elseif (in_array($relation, $defaultWith, true)) {
+                        $ticketWith[] = $relation;
+                    }
+                }
+            }
 
             if (!$ticketWith) {
-                $ticketWith = ['customer', 'agent', 'product', 'mailbox', 'tags', 'attachments' => function ($q) {
-                    $q->where('status', 'active');
-                }];
+                $ticketWith = $defaultWith;
             }
 
             $ticket = Ticket::with($ticketWith)->findOrFail($ticket_id);
@@ -374,6 +433,19 @@ class TicketController extends Controller
                         'agent_initiated' => $isAgentInitiated,
                     ];
                 }
+                $ticket->unsetRelation('created_by_person');
+            }
+
+            foreach ($ticket->responses as $response) {
+                $this->showPersonDisplayFields($response->person);
+            }
+
+            if ($ticket->relationLoaded('agent')) {
+                $this->showPersonDisplayFields($ticket->agent);
+            }
+
+            if ($ticket->relationLoaded('closed_by_person')) {
+                $this->showPersonDisplayFields($ticket->closed_by_person);
             }
 
             $data = [
@@ -532,6 +604,8 @@ class TicketController extends Controller
                 }
             ]);
             $responseData['response']->content = wpautop($responseData['response']->content, false);
+            $this->showPersonDisplayFields($responseData['response']->person);
+            $this->loadClosedByPerson($responseData['ticket']);
 
             return [
                 'message'     => __('Response has been added', 'fluent-support'),
@@ -584,7 +658,7 @@ class TicketController extends Controller
             return (new FluentBookingService())->createBookingLink(
                 $ticket,
                 $eventId,
-                $request->getSafe('message', 'wp_kses_post'),
+                wp_kses_post(Helper::decodeNonMarkupEntities($request->get('message'))),
                 $request->get('selected_slots', []),
                 $request->getSafe('timezone', 'sanitize_text_field', '')
             );
@@ -673,14 +747,17 @@ class TicketController extends Controller
             $key = 'ticket_no_' . $ticket_id . '_agent_id_' . $agent->id . '_response_draft';
             $previousDraft = Meta::where('key', $key)->first();
 
-            if ($data['draftID'] || $previousDraft) {
+            // Update only a draft that exists: a stale draftID (discarded, or from another ticket) would
+            // otherwise update nothing and the draft would never be saved.
+            if ($previousDraft) {
                 Meta::where('key', $key)->update([
                     'value' => maybe_serialize($data)
                 ]);
 
                 return [
                     'message' => __('Draft has been updated', 'fluent-support'),
-                    'draftID' => $data['draftID']
+                    // Return the stored ID so a box that lost it (remounted before its first save returned) gets it back.
+                    'draftID' => $previousDraft->id
                 ];
             }
 
@@ -813,7 +890,7 @@ class TicketController extends Controller
             $total = $baseQuery->count();
 
             $otherTickets = (clone $baseQuery)
-                ->select(['id', 'title', 'status', 'created_at'])
+                ->select(['id', 'title', 'status', 'ticket_number', 'serial_number', 'created_at', 'updated_at'])
                 ->latest('id')
                 ->limit($perPage)
                 ->offset($offset)
@@ -873,8 +950,8 @@ class TicketController extends Controller
                     $toLabel = isset($statuses[$propValue]) ? $statuses[$propValue] : $propValue;
 
                     $internalNote = sprintf(
-                        /* translators: 1: previous status, 2: new status */
-                        __('Ticket status changed from %1$s to %2$s', 'fluent-support'),
+                        /* translators: an activity line shown after the person's name ("Sarah changed the status from New to Active"); 1: previous status, 2: new status */
+                        __('changed the status from %1$s to %2$s', 'fluent-support'),
                         esc_html($fromLabel),
                         esc_html($toLabel)
                     );
@@ -918,6 +995,46 @@ class TicketController extends Controller
                 'message' => Helper::getSafeErrorMessage($e)
             ]);
         }
+    }
+
+    /**
+     * The ticket view's "Closed Ticket" bar names who closed it, so a response that
+     * closes the ticket sends the closer, with display fields only.
+     *
+     * @param \FluentSupport\App\Models\Ticket $ticket
+     * @return void
+     */
+    protected function loadClosedByPerson($ticket)
+    {
+        if (!$ticket || $ticket->status !== 'closed') {
+            return;
+        }
+
+        $ticket->load('closed_by_person');
+        $this->showPersonDisplayFields($ticket->closed_by_person);
+    }
+
+    /**
+     * Limit a person in the ticket view to what the thread shows. A customer keeps
+     * their email for the "From" line; an agent's email, IP and notes need
+     * fst_sensitive_data elsewhere and are not sent.
+     *
+     * @param \FluentSupport\App\Models\Person|null $person
+     * @return void
+     */
+    protected function showPersonDisplayFields($person)
+    {
+        if (!$person) {
+            return;
+        }
+
+        $fields = ['id', 'first_name', 'last_name', 'full_name', 'photo', 'person_type', 'title'];
+
+        if ($person->person_type === 'customer') {
+            $fields[] = 'email';
+        }
+
+        $person->setVisible($fields);
     }
 
     /**
@@ -1081,9 +1198,12 @@ class TicketController extends Controller
 
             $closeSilently = $request->getSafe('close_ticket_silently', 'sanitize_text_field');
 
+            $ticket = (new TicketService())->close($ticket, $agent, '', $closeSilently);
+            $this->loadClosedByPerson($ticket);
+
             return [
                 'message' => __('Ticket has been closed', 'fluent-support'),
-                'ticket'  => (new TicketService())->close($ticket, $agent, '', $closeSilently)
+                'ticket'  => $ticket
             ];
         } catch (\Exception $e) {
             return $this->sendError([
@@ -1412,7 +1532,7 @@ class TicketController extends Controller
                     if ($key === 'ticket_ids') {
                         $data[$key] = array_map('intval', $value);
                     } elseif ($key === 'content') {
-                        $data[$key] = wp_kses_post($value);
+                        $data[$key] = wp_kses_post(Helper::decodeNonMarkupEntities($value));
                     } else {
                         $data[$key] = map_deep($value, 'sanitize_text_field');
                     }
@@ -1440,7 +1560,7 @@ class TicketController extends Controller
             }
 
             $responseData = [
-                'content'           => wp_kses_post(Arr::get($data, 'content', '')),
+                'content'           => wp_kses_post(Helper::decodeNonMarkupEntities(Arr::get($data, 'content', ''))),
                 'conversation_type' => 'response',
                 'close_ticket'      => Arr::get($data, 'close_ticket'),
             ];
@@ -1448,7 +1568,10 @@ class TicketController extends Controller
             $attachmentHashes = Arr::get($data, 'attachments', []);
             $attachments = false;
             if ($attachmentHashes) {
+                // Only this agent's pending uploads (not rows waiting for the delete job).
                 $attachments = Attachment::whereNull('ticket_id')
+                    ->where('status', 'in-active')
+                    ->where('person_id', $agent->id)
                     ->orderBy('id', 'asc')
                     ->whereIn('file_hash', $attachmentHashes)
                     ->get();
@@ -1462,8 +1585,11 @@ class TicketController extends Controller
                     $attachmentRecords = [];
                     foreach ($attachments as $attachment) {
                         $fileHash = bin2hex(random_bytes(16));
+                        // Raw insert: settings (local_temp_path, remote keys) must be serialized here.
                         $attachmentRecords[] = [
                             'ticket_id'  => $ticket->id,
+                            'person_id'  => $attachment->person_id,
+                            'file_type'  => $attachment->file_type,
                             'file_path'  => $attachment->file_path,
                             'full_url'   => $attachment->full_url,
                             'title'      => $attachment->title,
@@ -1471,6 +1597,7 @@ class TicketController extends Controller
                             'file_size'  => $attachment->file_size,
                             'status'     => $attachment->status,
                             'file_hash'  => $fileHash,
+                            'settings'   => maybe_serialize($attachment->settings),
                         ];
                         $responseData['attachments'][] = $fileHash;
                     }
@@ -1557,7 +1684,10 @@ class TicketController extends Controller
             $agent = Helper::getAgentByUserId();
 
             $editableTypes = ['response', 'draft_response', 'note', 'internal_info'];
-            if (!in_array($response->conversation_type, $editableTypes, true)) {
+            // System activity ("Ticket has been closed") is a record, not text to reword. Older MCP
+            // versions saved notes as internal_info with source 'mcp'; those stay editable.
+            $isSystemActivity = $response->conversation_type === 'internal_info' && $response->source !== 'mcp';
+            if (!in_array($response->conversation_type, $editableTypes, true) || $isSystemActivity) {
                 throw new \Exception(
                     esc_html__('This response type cannot be edited.', 'fluent-support')
                 );
@@ -1587,13 +1717,17 @@ class TicketController extends Controller
             }
 
             // Input is already unslashed. Unslashing again strips real backslashes.
-            $content = wp_kses_post($request->getSafe('content', 'wp_kses_post'));
+            $content = wp_kses_post(Helper::decodeNonMarkupEntities($request->get('content')));
             $response->content = $content;
 
             if ($isDraft && !$isAuthor && $canApproveDraft) {
                 $response = $this->approveDraftConversation($ticket, $response, $agent, $content);
             } else {
                 $response->save();
+            }
+
+            if ($response->relationLoaded('person')) {
+                $this->showPersonDisplayFields($response->person);
             }
 
             return [
@@ -1631,8 +1765,12 @@ class TicketController extends Controller
                 $ticket,
                 $response,
                 $person,
-                wp_kses_post($request->getSafe('content', 'wp_kses_post'))
+                wp_kses_post(Helper::decodeNonMarkupEntities($request->get('content')))
             );
+
+            if ($response->relationLoaded('person')) {
+                $this->showPersonDisplayFields($response->person);
+            }
 
             return [
                 'message'  => __('Draft response has been successfully approved.', 'fluent-support'),

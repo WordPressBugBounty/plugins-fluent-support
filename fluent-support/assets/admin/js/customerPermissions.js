@@ -1,0 +1,1 @@
+function e(e){var i;const n=(null==(i=null==e?void 0:e.me)?void 0:i.permissions)||[];return!!n.includes("fst_sensitive_data")&&(!(null==e?void 0:e.customer_delete_requires_admin)||n.includes("administrator"))}export{e as c};

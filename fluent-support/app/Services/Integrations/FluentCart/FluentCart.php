@@ -65,7 +65,7 @@ class FluentCart
     }
 
     /**
-     * Stats and recent purchases, drawn by the support site's sidebar as tiles and a list.
+     * Summary figures and purchased items for the sidebar's purchases card; paid renewals sit under their first order.
      *
      * @param CartCustomer $cartCustomer
      * @param \FluentCart\Framework\Support\Collection $orders Newest first.
@@ -80,14 +80,14 @@ class FluentCart
                 'url'   => URL::getDashboardUrl('customers/' . $cartCustomer->id . '/view'),
             ],
             [
-                'label' => __('Paid Purchases', 'fluent-support'),
+                'label' => __('Total Purchases:', 'fluent-support'),
                 'value' => (string)(int)$cartCustomer->purchase_count,
             ],
         ];
 
         if ($cartCustomer->first_purchase_date) {
             $stats[] = [
-                'label' => __('First Paid Order', 'fluent-support'),
+                'label' => __('Since', 'fluent-support'),
                 'value' => self::gmtDateIso($cartCustomer->first_purchase_date),
                 'type'  => 'date',
             ];
@@ -95,7 +95,7 @@ class FluentCart
 
         if ($cartCustomer->last_purchase_date) {
             $stats[] = [
-                'label' => __('Last Paid Order', 'fluent-support'),
+                'label' => __('Last Purchase', 'fluent-support'),
                 'value' => self::gmtDateIso($cartCustomer->last_purchase_date),
                 'type'  => 'date',
             ];
@@ -112,9 +112,10 @@ class FluentCart
             if ($order->type === 'renewal' && $isPaid && in_array($order->parent_id, $orderIds)) {
                 if (!isset($renewals[$order->parent_id])) {
                     // Orders are newest first, so the first renewal seen is the latest.
-                    $renewals[$order->parent_id] = ['count' => 0, 'latest' => $order];
+                    $renewals[$order->parent_id] = ['count' => 0, 'latest' => $order, 'orders' => []];
                 }
                 $renewals[$order->parent_id]['count']++;
+                $renewals[$order->parent_id]['orders'][] = $order;
             }
         }
 
@@ -159,33 +160,38 @@ class FluentCart
                     continue;
                 }
 
-                $variation = $orderItem->title !== $orderItem->post_title ? (string)$orderItem->title : '';
+                $item = $this->purchaseRow($order, $orderItem);
+                $item['subtitle_meta'] = self::gmtDateIso($lastPaidAt);
+                $item['badge'] = $badge;
+                if ($details) {
+                    $item['info'] = implode(' · ', $details);
+                }
 
-                $items[] = [
-                    'title'     => (string)$orderItem->post_title,
-                    'subtitle'  => $variation
-                        ? sprintf(
-                            /* translators: 1: product variation, 2: order number */
-                            __('%1$s · #%2$s', 'fluent-support'),
-                            $variation,
-                            $order->invoice_no
-                        )
-                        : '#' . $order->invoice_no,
-                    'detail'    => implode(' · ', $details),
-                    'meta'      => self::gmtDateIso($lastPaidAt),
-                    'meta_type' => 'date',
-                    'url'       => URL::getDashboardUrl('orders/' . $order->id . '/view'),
-                    'badge'     => $badge,
-                ];
+                // This item's line in each paid renewal, newest first
+                // Lines without a product (custom or fee lines) have no object_id to match on.
+                $related = [];
+                foreach ($renewal && $orderItem->object_id ? $renewal['orders'] : [] as $renewalOrder) {
+                    foreach ($renewalOrder->order_items as $renewalItem) {
+                        if ((int) $renewalItem->object_id === (int) $orderItem->object_id) {
+                            $related[] = $this->purchaseRow($renewalOrder, $renewalItem);
+                        }
+                    }
+                }
+                if ($related) {
+                    $item['related'] = $related;
+                }
+
+                $items[] = $item;
             }
         }
 
         // Latest payment first, so a subscription that just renewed sits at the top.
         usort($items, function ($a, $b) {
-            return strcmp((string)$b['meta'], (string)$a['meta']);
+            return strcmp((string)$b['subtitle_meta'], (string)$a['subtitle_meta']);
         });
 
         return [
+            'stats_style' => 'summary',
             'stats'    => $stats,
             'sections' => [
                 [
@@ -193,6 +199,28 @@ class FluentCart
                     'items' => array_slice($items, 0, 10),
                 ],
             ],
+        ];
+    }
+
+    /**
+     * One order line as a purchases row: product, price, variation, date and invoice link.
+     *
+     * @param object $order
+     * @param object $orderItem
+     * @return array
+     */
+    private function purchaseRow($order, $orderItem)
+    {
+        $url = URL::getDashboardUrl('orders/' . $order->id . '/view');
+
+        return [
+            'title'              => (string)$orderItem->post_title,
+            'meta'               => self::formatAmount($orderItem->line_total, $order->currency),
+            'subtitle'           => $orderItem->title !== $orderItem->post_title ? (string)$orderItem->title : '',
+            'subtitle_meta'      => self::gmtDateIso($order->created_at),
+            'subtitle_meta_type' => 'date',
+            'reference'          => ['text' => '#' . $order->invoice_no, 'url' => $url],
+            'url'                => $url,
         ];
     }
 

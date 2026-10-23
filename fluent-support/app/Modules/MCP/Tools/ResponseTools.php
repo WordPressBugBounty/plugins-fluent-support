@@ -10,6 +10,7 @@ use FluentSupport\App\Modules\MCP\Support\AbilityGuard;
 use FluentSupport\App\Modules\MCP\Support\AttachmentStager;
 use FluentSupport\App\Modules\MCP\Support\TicketAccessGuard;
 use FluentSupport\App\Modules\PermissionManager;
+use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Tickets\ResponseService;
 use FluentSupport\App\Services\Tickets\TicketService;
 
@@ -83,12 +84,12 @@ class ResponseTools
             if (!$savedReply) {
                 return MCPHelper::error('not_found', __('Saved reply not found', 'fluent-support'), ['next_step' => 'Use list-saved-replies to find valid IDs']);
             }
-            $content = wp_kses_post($savedReply->content);
+            $content = wp_kses_post(Helper::decodeNonMarkupEntities($savedReply->content));
         }
 
         if (!empty($params['content'])) {
             $format  = $params['content_format'] ?? 'markdown';
-            $content = wp_kses_post(MCPHelper::processContent($params['content'], $format));
+            $content = wp_kses_post(Helper::decodeNonMarkupEntities(MCPHelper::processContent($params['content'], $format)));
         }
 
         if (!$content) {
@@ -446,7 +447,7 @@ class ResponseTools
         [$ticket, $row] = $found;
 
         $format  = $params['content_format'] ?? 'markdown';
-        $content = wp_kses_post(MCPHelper::processContent($params['content'] ?? '', $format));
+        $content = wp_kses_post(Helper::decodeNonMarkupEntities(MCPHelper::processContent($params['content'] ?? '', $format)));
         if (!$content) {
             return MCPHelper::error('invalid_param', __('content is required', 'fluent-support'), ['fields' => ['content']]);
         }
@@ -504,7 +505,7 @@ class ResponseTools
             'agent'    => MCPHelper::resolveAgent(),
         ]);
 
-        return wp_kses_post($content);
+        return wp_kses_post(Helper::decodeNonMarkupEntities($content));
     }
 
     /**
@@ -552,7 +553,7 @@ class ResponseTools
 
         $content = $draft->content;
         if (!empty($params['content'])) {
-            $content = self::parseSmartcodes(wp_kses_post(MCPHelper::processContent($params['content'], $params['content_format'] ?? 'markdown')), $ticket);
+            $content = self::parseSmartcodes(wp_kses_post(Helper::decodeNonMarkupEntities(MCPHelper::processContent($params['content'], $params['content_format'] ?? 'markdown'))), $ticket);
         }
 
         $published = (new ResponseService())->publishDraft($ticket, $draft, $agent, $content);
@@ -647,7 +648,7 @@ class ResponseTools
         }
 
         $format  = $params['content_format'] ?? 'markdown';
-        $content = wp_kses_post(MCPHelper::processContent($params['content'] ?? '', $format));
+        $content = wp_kses_post(Helper::decodeNonMarkupEntities(MCPHelper::processContent($params['content'] ?? '', $format)));
         if (!$content) {
             return MCPHelper::error('invalid_param', __('content is required', 'fluent-support'), ['fields' => ['content']]);
         }

@@ -139,9 +139,9 @@ class HelpScoutTickets extends BaseImporter
                 $this->originId = intval($response['id']);
 
                 if (isset(end($replies)['body'])) {
-                    $content = wp_kses_post(end($replies)['body']);
+                    $content = wp_kses_post(Helper::decodeNonMarkupEntities(end($replies)['body']));
                 } else {
-                    $content = wp_kses_post($response['preview']);
+                    $content = wp_kses_post(Helper::decodeNonMarkupEntities($response['preview']));
                 }
 
 
@@ -185,7 +185,7 @@ class HelpScoutTickets extends BaseImporter
                     $replyCreatedAt = $reply['createdAt'] ?? null;
 
                     $formattedReplies[] = [
-                        'content' => $isLineItem ? wp_kses_post($reply['action']['text']) : wp_kses_post($reply['body']),
+                        'content' => $isLineItem ? wp_kses_post(Helper::decodeNonMarkupEntities($reply['action']['text'])) : wp_kses_post(Helper::decodeNonMarkupEntities($reply['body'])),
                         'conversation_type' => $isLineItem ? 'internal_info' : 'response',
                         'created_at' => $replyCreatedAt ? gmdate('Y-m-d H:i:s', strtotime($replyCreatedAt)) : null,
                         'updated_at' => $replyCreatedAt ? gmdate('Y-m-d H:i:s', strtotime($replyCreatedAt)) : null,

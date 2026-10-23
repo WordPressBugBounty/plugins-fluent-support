@@ -10,6 +10,7 @@ use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Http\Request\Request;
 use FluentSupport\App\Services\Includes\UploadService;
+use FluentSupport\App\Services\Storage\StorageManager;
 
 /**
  * UploaderController class is responsible for uploading file
@@ -286,6 +287,7 @@ class UploaderController extends Controller
                 'file_path' => $file['file_path'],
                 'full_url'  => esc_url($file['url']),
                 'title'     => sanitize_file_name($file['name']),
+                'file_size' => (int) @filesize($file['file_path']),
                 'driver'    => 'local',
                 'status'    => 'in-active',
                 'settings'  => [
@@ -302,9 +304,7 @@ class UploaderController extends Controller
                 }
 
                 do_action('fluent_support/attachment_uploaded_as_temp', $attachment, $ticketId);
-                $driver = Helper::getUploadDriverKey();
-
-                do_action_ref_array('fluent_support/attachment_uploaded_as_temp_' . $driver, [&$attachment, $ticketId]);
+                StorageManager::afterTempUpload($attachment, $ticketId);
             } catch (\Exception $exception) {
                 continue;
             }

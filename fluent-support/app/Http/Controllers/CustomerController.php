@@ -3,9 +3,12 @@
 namespace FluentSupport\App\Http\Controllers;
 
 use FluentCrm\App\Models\Subscriber;
+use FluentSupport\App\Models\Agent;
 use FluentSupport\App\Models\Customer;
+use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\Framework\Http\Request\Request;
 use FluentSupport\App\Services\AvatarUploder;
+use FluentSupport\App\Services\CustomerSearch;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Support\Arr;
 
@@ -26,8 +29,65 @@ class CustomerController extends Controller
      */
     public function index(Request $request, Customer $customer)
     {
+        // sort_by/sort_type, not order_by/order_type: the customer picker sends those and expects the default order.
+        $args = [
+            'sort_by'          => $request->getSafe('sort_by', 'sanitize_key'),
+            'sort_type'        => strtoupper((string) $request->getSafe('sort_type', 'sanitize_key')),
+            'has_open_tickets' => $request->getSafe('has_open_tickets', 'sanitize_key') === 'yes',
+            // The ticket "change customer" picker relies on the import; the customers table opts out.
+            'import_contacts'  => $request->getSafe('import_contacts', 'sanitize_key') !== 'no',
+            // The customers table reads CustomerSearch syntax (city:berlin, tickets:>2); the picker keeps plain search.
+            'smart_search'     => $request->getSafe('smart_search', 'sanitize_key') === 'yes',
+        ];
+
+        $search = $request->getSafe('search', 'sanitize_text_field');
+
+        $data = [
+            'customers' => $customer->getCustomers($search, $request->getSafe('status', 'sanitize_text_field'), $args),
+        ];
+
+        if ($args['smart_search']) {
+            $ranked = $args['sort_by'] === 'relevance' && CustomerSearch::isRankable($search);
+            $data['search_meta'] = CustomerSearch::describe($search, $ranked);
+        }
+
+        return $data;
+    }
+
+    /**
+     * Block or unblock several customers.
+     *
+     * @param Request $request
+     * @param Customer $customer
+     * @return array
+     */
+    public function bulkUpdateStatus(Request $request, Customer $customer)
+    {
+        $status = $request->getSafe('status', 'sanitize_key');
+
+        if (!in_array($status, ['active', 'inactive'], true)) {
+            return $this->sendError([
+                'message' => __('Invalid customer status.', 'fluent-support')
+            ], 422);
+        }
+
+        $customerIds = $request->get('customer_ids', []);
+        $customerIds = is_array($customerIds) ? array_map('intval', $customerIds) : [];
+        $customerIds = array_values(array_unique(array_filter($customerIds, function ($id) {
+            return $id > 0;
+        })));
+
+        $this->validate(['customer_ids' => $customerIds], [
+            'customer_ids'   => 'required|array|min:1|max:' . self::BULK_DELETE_LIMIT,
+            'customer_ids.*' => 'required|integer|exists:fs_persons,id'
+        ]);
+
+        $updated = $customer->bulkUpdateCustomerStatus($customerIds, $status);
+
         return [
-            'customers' => $customer->getCustomers($request->getSafe('search', 'sanitize_text_field'), $request->getSafe('status', 'sanitize_text_field')),
+            /* translators: %d: number of customers */
+            'message' => sprintf(_n('%d customer updated', '%d customers updated', $updated, 'fluent-support'), $updated),
+            'updated' => $updated,
         ];
     }
 
@@ -292,6 +352,25 @@ class CustomerController extends Controller
 
         $isEmail = is_email($search);
 
+        /*
+         * Whether the agent may search contacts by partial name or email. Browsing the
+         * customer list needs the same permission as the Customers menu; without it an
+         * agent finds a customer by their full email address only.
+         *
+         * @since 2.4.7
+         * @param bool $allowed
+         */
+        $canBrowse = apply_filters(
+            'fluent_support/contact_search_partial_allowed',
+            PermissionManager::currentUserCan('fst_sensitive_data')
+        );
+
+        if (!$isEmail && !$canBrowse) {
+            return $this->sendError([
+                'message' => __('Enter the customer\'s full email address to find them.', 'fluent-support')
+            ]);
+        }
+
         // Stops walking the list one letter at a time. Emails match exactly, so no minimum.
         if (!$isEmail && mb_strlen($search) < 3) {
             return $this->sendError([
@@ -345,6 +424,11 @@ class CustomerController extends Controller
                     ->get();
             }
 
+            // Support staff are never offered, same as the WP user lookup below.
+            $contacts = $contacts->filter(function ($contact) {
+                return !Helper::isSupportStaffEmail($contact->email);
+            })->values();
+
             if (!$contacts->isEmpty()) {
                 return [
                     'type'     => 'search_result',
@@ -355,9 +439,18 @@ class CustomerController extends Controller
             }
         }
 
-        $user_query = new \WP_User_Query(array('search' => $search, 'number' => 10));
+        // A ticket contact is a customer: support staff and administrators are never offered.
+        $staffUserIds = Agent::whereNotNull('user_id')->pluck('user_id')->toArray();
 
-        $users = $user_query->get_results();
+        $user_query = new \WP_User_Query([
+            'search'  => $search,
+            'number'  => 10,
+            'exclude' => array_map('intval', $staffUserIds),
+        ]);
+
+        $users = array_filter($user_query->get_results(), function ($user) {
+            return !user_can($user, 'manage_options');
+        });
 
         if ($users) {
             $formattedUsers = [];

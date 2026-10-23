@@ -9,6 +9,7 @@ use FluentSupport\App\Models\Customer;
 use FluentSupport\App\Models\MailBox;
 use FluentSupport\App\Models\Product;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Support\Arr;
 
 class FeedIntegration extends IntegrationManagerController
@@ -305,7 +306,7 @@ class FeedIntegration extends IntegrationManagerController
             'mailbox_id' => Arr::get($data, 'list_id'),
             // Feed settings and entry values are stored unslashed, so sanitize only.
             'title' => sanitize_text_field(Arr::get($data, 'ticket_title')),
-            'content' => wp_kses_post(Arr::get($data, 'ticket_content')),
+            'content' => wp_kses_post(Helper::decodeNonMarkupEntities(Arr::get($data, 'ticket_content'))),
             'attachments' => sanitize_text_field(Arr::get($data, 'ticket_attachments')),
             'client_priority' => strtolower(sanitize_text_field(Arr::get($data, 'client_priority', ''))),
             'priority' => strtolower(sanitize_text_field(Arr::get($data, 'client_priority', ''))),

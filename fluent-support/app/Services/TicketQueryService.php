@@ -53,6 +53,7 @@ class TicketQueryService
                         foreach ($group as $providerName => $items) {
                             //Call doSearchForAdvancedFilter/filterTicketByUser dynamically from pro
                             do_action_ref_array('fluent_support\tickets_filter_' . $providerName, [&$q, $items]);
+                            do_action_ref_array('fluent_support/tickets_filter_' . $providerName, [&$q, $items]);
                         }
                     });
                 }
@@ -73,7 +74,9 @@ class TicketQueryService
         }
 
         $ticketsQuery->orderBy(sanitize_sql_orderby($this->args['sort_by']), sanitize_sql_orderby($this->args['sort_type']));
+        // The backslash names are the original ones and stay for existing listeners; new code should use the slash names.
         do_action_ref_array('fluent_support\main_tickets_query', [&$ticketsQuery, $this->args]);
+        do_action_ref_array('fluent_support/main_tickets_query', [&$ticketsQuery, $this->args]);
         $this->model = $ticketsQuery;
     }
 

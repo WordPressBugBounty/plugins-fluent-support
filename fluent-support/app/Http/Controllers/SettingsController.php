@@ -9,6 +9,7 @@ use FluentSupport\App\Models\Product;
 use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Integrations\AI\AIProviderFactory;
+use FluentSupport\App\Services\Storage\StorageManager;
 use FluentSupport\Database\Migrations\AIActivityLogsMigrator;
 use FluentSupport\Framework\Http\Request\Request;
 use FluentSupport\App\Hooks\Handlers\ReCaptchaHandler;
@@ -440,12 +441,12 @@ class SettingsController extends Controller
         foreach (['openai', 'gemini', 'anthropic'] as $p) {
             $instance = AIProviderFactory::make($p, '', '');
             if (!is_wp_error($instance)) {
-                $availableModels[$p] = $instance->getAvailableModels();
+                $availableModels[$p] = $instance->getModelOptions();
             }
         }
 
-        if (empty($model) && !empty($availableModels[$provider])) {
-            $model = $availableModels[$provider][0]['value'];
+        if (empty($model)) {
+            $model = 'default';
         }
 
         return $this->sendSuccess([
@@ -701,89 +702,72 @@ class SettingsController extends Controller
 
     public function getRemoteUploadSettings(Request $request)
     {
-        $dropBoxConfigured = false;
-        $googleDriveConfigured = false;
-        $cloudflareR2Configured = false;
-        $amazonS3Configured = false;
-
-        if (defined('FLUENTSUPPORTPRO')) {
-            $dropBoxSettings = Helper::getIntegrationOption('dropbox_settings');
-            $dropBoxConfigured = $dropBoxSettings && !empty($dropBoxSettings['access_token']);
-
-            $googleDriveSettings = Helper::getIntegrationOption('google_drive_settings');
-            $googleDriveConfigured = $googleDriveSettings && !empty($googleDriveSettings['access_token']);
-
-            $cloudflareR2Settings = Helper::getIntegrationOption('cloudflare_r2_settings');
-            $cloudflareR2Configured = $cloudflareR2Settings && !empty($cloudflareR2Settings['secret_access_key']) && Arr::get($cloudflareR2Settings, 'status') == 'yes';
-
-            $amazonS3Settings = Helper::getIntegrationOption('amazon_s3_settings');
-            $amazonS3Configured = $amazonS3Settings && !empty($amazonS3Settings['secret_access_key']) && Arr::get($amazonS3Settings, 'status') == 'yes';
-        }
-
-        $drivers = apply_filters('fluent_support/storage_drivers_info', [
-            'local'        => [
-                'title'         => __('Default WordPress Storage', 'fluent-support'),
-                'is_disabled'   => false,
-                'is_configured' => true,
-                'icon'          => FLUENT_SUPPORT_PLUGIN_URL . 'assets/images/icons/folder.svg',
-                'description'   => __('Upload and store the files to your WordPress File System Storage.', 'fluent-support')
-            ],
-            'dropbox'      => [
-                'meta_key'      => 'dropbox_settings',
-                'title'         => 'Dropbox',
-                'has_config'    => true,
-                'is_configured' => $dropBoxConfigured,
-                'require_pro'   => !defined('FLUENTSUPPORTPRO'),
-                'upgrade_url'   => Helper::getUpgradeUrl('feature_lock_dropbox'),
-                'icon'          => FLUENT_SUPPORT_PLUGIN_URL . 'assets/images/icons/dbox.svg',
-                'description'   => __('Upload and store the files to your Dropbox Storage.', 'fluent-support')
-            ],
-            'google_drive' => [
-                'meta_key'      => 'google_drive_settings',
-                'title'         => 'Google Drive',
-                'has_config'    => true,
-                'is_configured' => $googleDriveConfigured,
-                'require_pro'   => !defined('FLUENTSUPPORTPRO'),
-                'upgrade_url'   => Helper::getUpgradeUrl('feature_lock_google_drive'),
-                'description'   => __('Upload and store the files to your Google Drive Storage.', 'fluent-support'),
-                'icon'          => FLUENT_SUPPORT_PLUGIN_URL . 'assets/images/icons/drive.svg',
-            ],
-            'cloudflare_r2' => [
-                'meta_key'      => 'cloudflare_r2_settings',
-                'title'         => 'Cloudflare R2',
-                'has_config'    => true,
-                'is_configured' => $cloudflareR2Configured,
-                'require_pro'   => !defined('FLUENTSUPPORTPRO'),
-                'upgrade_url'   => Helper::getUpgradeUrl('feature_lock_cloudflare_r2'),
-                'description'   => __('Upload and store the files to Cloudflare R2 Storage with zero egress fees.', 'fluent-support'),
-                'icon'          => FLUENT_SUPPORT_PLUGIN_URL . 'assets/images/icons/cloudflare-r2.svg',
-            ],
-            'amazon_s3' => [
-                'meta_key'      => 'amazon_s3_settings',
-                'title'         => 'Amazon S3',
-                'has_config'    => true,
-                'is_configured' => $amazonS3Configured,
-                'require_pro'   => !defined('FLUENTSUPPORTPRO'),
-                'upgrade_url'   => Helper::getUpgradeUrl('feature_lock_amazon_s3'),
-                'description'   => __('Upload and store the files to Amazon S3 cloud storage.', 'fluent-support'),
-                'icon'          => FLUENT_SUPPORT_PLUGIN_URL . 'assets/images/icons/amazon-s3.svg',
-            ]
-        ]);
-
         return [
-            'drivers'        => $drivers,
-            'enabled_driver' => Helper::getUploadDriverKey()
+            'drivers'        => StorageManager::getDriversInfo(),
+            'enabled_driver' => Helper::getUploadDriverKey(),
+            'async_upload'   => Helper::getOption('storage_async_upload') === 'yes' ? 'yes' : 'no',
+            'can_async'      => function_exists('as_schedule_single_action'),
         ];
     }
 
     public function updateRemoteUploadDriver(Request $request)
     {
         $driver = $request->getSafe('driver', 'sanitize_text_field');
+
+        if (!StorageManager::isValidDriverKey($driver)) {
+            return $this->sendError([
+                'message' => __('Invalid storage driver.', 'fluent-support')
+            ]);
+        }
+
+        $info = Arr::get(StorageManager::getDriversInfo(), $driver, []);
+        $registered = StorageManager::getDriver($driver);
+        $configured = $registered ? $registered->isConfigured() : !empty($info['is_configured']);
+
+        if ($driver !== 'local' && (!$configured || !empty($info['require_pro']))) {
+            return $this->sendError([
+                'message' => __('Please connect this storage first.', 'fluent-support')
+            ]);
+        }
+
         Helper::updateOption('file_upload_driver', $driver);
+        StorageManager::clearFailure($driver);
 
         return [
             'message' => __('Upload driver updated.', 'fluent-support'),
             'driver'  => $driver
+        ];
+    }
+
+    public function retryRemoteUploads(Request $request)
+    {
+        $driver = $request->getSafe('driver', 'sanitize_text_field');
+
+        if (!StorageManager::isValidDriverKey($driver) || $driver === 'local') {
+            return $this->sendError([
+                'message' => __('Invalid storage driver.', 'fluent-support')
+            ]);
+        }
+
+        $count = StorageManager::retryFailed($driver);
+
+        return [
+            'message' => $count
+                // translators: %d: number of files
+                ? sprintf(_n('%d file will be uploaded again in the background.', '%d files will be uploaded again in the background.', $count, 'fluent-support'), $count)
+                : __('The warning was cleared. New uploads will try again.', 'fluent-support'),
+            'queued'  => $count,
+        ];
+    }
+
+    public function updateRemoteUploadOptions(Request $request)
+    {
+        $async = $request->getSafe('async_upload', 'sanitize_text_field') === 'yes' ? 'yes' : 'no';
+        Helper::updateOption('storage_async_upload', $async);
+
+        return [
+            'message'      => __('Storage settings have been saved.', 'fluent-support'),
+            'async_upload' => $async
         ];
     }
 

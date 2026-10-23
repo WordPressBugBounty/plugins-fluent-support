@@ -5,6 +5,7 @@ namespace FluentSupport\App\Models\Traits;
 use Exception;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Models\Conversation;
+use FluentSupport\App\Services\CustomerSearch;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Support\Arr;
 use FluentSupport\App\Services\ProfileInfoService;
@@ -91,19 +92,61 @@ trait CustomerTrait
      * @param string $status
      * @return object
      */
-    public function getCustomers($search, $status=false)
+    /**
+     * @param string       $search
+     * @param string|false $status
+     * @param array        $args   sort_by, sort_type, has_open_tickets, import_contacts (default true:
+     *                             an exact-email search with no match creates the customer from FluentCRM / WP users)
+     */
+    public function getCustomers($search, $status = false, $args = [])
     {
-        $customersQuery = static::latest();
+        $smartSearch = !empty($args['smart_search']);
+        $sortable = ['created_at', 'last_response_at', 'first_name', 'id'];
+        $sortBy = Arr::get($args, 'sort_by');
+        $sortType = Arr::get($args, 'sort_type') === 'ASC' ? 'ASC' : 'DESC';
 
-        if ( $search ) {
-            $customersQuery = $customersQuery->searchBy($search);
+        $customersQuery = static::query();
+
+        if ($smartSearch && $sortBy === 'relevance' && CustomerSearch::isRankable($search)) {
+            CustomerSearch::orderByRelevance($customersQuery, $search);
+        } else {
+            $sortBy = in_array($sortBy, $sortable, true) ? $sortBy : 'created_at';
+            $customersQuery->orderBy($sortBy, $sortType);
+
+            if ($sortBy !== 'id') {
+                // Ties (same created_at, empty last_response_at) still page in a stable order.
+                $customersQuery->orderBy('id', $sortType);
+            }
+        }
+
+        if ($search && $smartSearch) {
+            CustomerSearch::apply($customersQuery, $search);
+        } elseif ($search) {
+            $this->scopeSearchBy($customersQuery, $search);
         }
 
         if ($status && $status != 'all') {
-            $customersQuery->filterByStatues([$status]);
+            $this->scopeFilterByStatues($customersQuery, [$status]);
+        }
+
+        $hasOpenTickets = !empty($args['has_open_tickets']);
+
+        if ($hasOpenTickets) {
+            $openTicketsQuery = Ticket::select('customer_id')
+                ->whereIn('status', Helper::getTkStatusesByGroupName('open') ?: ['new', 'active']);
+
+            // Same visibility as the ticket list, so the filter never reveals a ticket the agent can't open.
+            (new AgentTicketAccess())->applyAccessScope($openTicketsQuery);
+
+            $customersQuery->whereIn('id', $openTicketsQuery);
         }
 
         $customers = $customersQuery->paginate();
+
+        // Imports from FluentCRM / WP users only for a plain search, never inside a filter.
+        if ($hasOpenTickets || !Arr::get($args, 'import_contacts', true)) {
+            return $this->attachCustomersMetaData($customers);
+        }
 
         if ( defined( 'FLUENTCRM' ) && $customers->isEmpty() && !$status ) {
             $customers = $this->findInCrmAndMakeCustomer ( $search );
@@ -116,6 +159,21 @@ trait CustomerTrait
         }
 
         return $this->attachCustomersMetaData( $customers );
+    }
+
+    /**
+     * Set status on many customers. Like updateCustomer(), a query-builder write with no model events.
+     *
+     * @param int[]  $customerIds
+     * @param string $status active|inactive
+     * @return int Rows changed
+     */
+    public function bulkUpdateCustomerStatus($customerIds, $status)
+    {
+        // static:: keeps the customer person_type scope, so agent rows can't be blocked from here.
+        return (int) static::whereIn('id', $customerIds)
+            ->where('status', '!=', $status)
+            ->update(['status' => $status]);
     }
 
     public function getCustomerField($customer_id,$userID = null)
@@ -255,7 +313,7 @@ trait CustomerTrait
      */
     public function findUserInWPAndMakeCustomer ( $search )
     {
-        if ( is_email( $search ) ){
+        if ( is_email( $search ) && !Helper::isSupportStaffEmail( $search ) ){
             $user = get_user_by( 'email', $search );
 
             if( $user ) {
@@ -281,7 +339,7 @@ trait CustomerTrait
     public function findInCrmAndMakeCustomer ( $search )
     {
         $customer = \FluentCrm\App\Models\Subscriber::where( 'email', $search )->first();
-        if( $customer ) {
+        if( $customer && !Helper::isSupportStaffEmail( $customer->email ) ) {
             $customerData = [
                 'email' => $customer->email,
                 'first_name' => $customer->first_name,
@@ -301,6 +359,10 @@ trait CustomerTrait
     public function getCustomer($id, $with)
     {
         $customer = static::find($id);
+
+        if ($customer) {
+            $customer->profile_edit_url = $customer->getUserProfileEditUrl();
+        }
 
         $data = [
             'customer' => $customer
@@ -497,6 +559,7 @@ trait CustomerTrait
         }
 
         $ticketCounts = [];
+        $openTicketCounts = [];
         $responseCounts = [];
 
         if ($customerIds) {
@@ -510,6 +573,17 @@ trait CustomerTrait
             $access->applyAccessScope($ticketsQuery);
             $ticketCounts = $ticketsQuery->pluck('total', 'customer_id')->all();
 
+            $openStatuses = Helper::getTkStatusesByGroupName('open');
+            if ($openStatuses) {
+                $openTicketsQuery = Ticket::select('customer_id')
+                    ->selectRaw('COUNT(*) as total')
+                    ->whereIn('customer_id', $customerIds)
+                    ->whereIn('status', $openStatuses)
+                    ->groupBy('customer_id');
+                $access->applyAccessScope($openTicketsQuery);
+                $openTicketCounts = $openTicketsQuery->pluck('total', 'customer_id')->all();
+            }
+
             $responsesQuery = Conversation::select('person_id')
                 ->selectRaw('COUNT(*) as total')
                 ->whereIn('person_id', $customerIds)
@@ -520,6 +594,7 @@ trait CustomerTrait
 
         foreach ($customers as $customer) {
             $customer->total_tickets = (int) Arr::get($ticketCounts, $customer->id, 0);
+            $customer->open_tickets = (int) Arr::get($openTicketCounts, $customer->id, 0);
             $customer->total_responses = (int) Arr::get($responseCounts, $customer->id, 0);
             if ($customer->user_id) {
                 $customer->user_profile = admin_url('user-edit.php?user_id=' . $customer->user_id);
@@ -562,7 +637,7 @@ trait CustomerTrait
              */
             $limit = apply_filters('fluent_support/customer_page_ticket_widgets_limit', 20);
 
-            $ticketsQuery = Ticket::select(['id', 'title', 'status', 'customer_id', 'created_at'])
+            $ticketsQuery = Ticket::select(['id', 'title', 'status', 'customer_id', 'ticket_number', 'serial_number', 'created_at', 'updated_at'])
                 ->where('customer_id', $customer->id);
 
             // Only list tickets this agent may open (visibility + mailbox restrictions).
@@ -572,6 +647,18 @@ trait CustomerTrait
                 ->latest('id')
                 ->limit($limit)
                 ->get();
+        }
+
+        if (in_array('ticket_stats', $with)) {
+            $statsQuery = Ticket::select('status')
+                ->selectRaw('COUNT(*) as total')
+                ->where('customer_id', $customer->id)
+                ->groupBy('status');
+
+            // Same visibility as the ticket list, so the counts match what the agent can open.
+            (new AgentTicketAccess())->applyAccessScope($statsQuery);
+
+            $data['ticket_stats'] = array_map('intval', $statsQuery->pluck('total', 'status')->all());
         }
 
         if(in_array('fluentcrm_profile', $with)) {

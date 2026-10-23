@@ -38,6 +38,7 @@ class AbilityGuard
             'fluent-support/tag-ticket'           => ['any_of' => self::MANAGE_TICKET_CAPS],
             'fluent-support/get-customer-tickets' => ['any_of' => ['fst_sensitive_data']],
             'fluent-support/get-support-context'  => ['any_of' => ['fst_view_tickets']],
+            'fluent-support/get-ticket-views'     => ['any_of' => ['fst_view_tickets']],
             'fluent-support/list-saved-replies'   => ['any_of' => ['fst_manage_saved_replies']],
             'fluent-support/get-support-insights' => ['any_of' => ['fst_view_all_reports']],
             'fluent-support/search-customers'     => ['any_of' => ['fst_sensitive_data']],

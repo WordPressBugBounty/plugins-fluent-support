@@ -460,7 +460,7 @@ class TicketTools
 
         $title   = sanitize_text_field($params['title'] ?? '');
         $format  = $params['content_format'] ?? 'markdown';
-        $content = wp_kses_post(MCPHelper::processContent($params['content'] ?? '', $format));
+        $content = wp_kses_post(Helper::decodeNonMarkupEntities(MCPHelper::processContent($params['content'] ?? '', $format)));
 
         if (!$title || !$content) {
             return MCPHelper::error('invalid_param', __('title and content are required', 'fluent-support'), ['fields' => ['title', 'content']]);
@@ -612,8 +612,8 @@ class TicketTools
         }
 
         $format       = $params['content_format'] ?? 'markdown';
-        $replyContent = wp_kses_post(MCPHelper::processContent($params['reply_content'] ?? '', $format));
-        $internalNote = wp_kses_post(MCPHelper::processContent($params['internal_note'] ?? '', $format));
+        $replyContent = wp_kses_post(Helper::decodeNonMarkupEntities(MCPHelper::processContent($params['reply_content'] ?? '', $format)));
+        $internalNote = wp_kses_post(Helper::decodeNonMarkupEntities(MCPHelper::processContent($params['internal_note'] ?? '', $format)));
 
         // close() takes 'yes'/'no', and only the exact string 'no' notifies.
         $silently = !empty($params['silent']) ? 'yes' : 'no';
@@ -1061,7 +1061,7 @@ class TicketTools
             'customer_id'     => $customerId,
             'mailbox_id'      => $mailboxId,
             'title'           => $title,
-            'content'         => wp_kses_post($content),
+            'content'         => wp_kses_post(Helper::decodeNonMarkupEntities($content)),
             'client_priority' => $ticket->client_priority ?: 'normal',
         ];
 

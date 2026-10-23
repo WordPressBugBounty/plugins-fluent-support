@@ -10,6 +10,7 @@ use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Includes\FileSystem;
 use FluentSupport\App\Services\Integrations\Maintenance;
+use FluentSupport\App\Services\Storage\StorageManager;
 use FluentSupport\Database\Migrations\NotificationsMigrator;
 use FluentSupport\Database\Migrations\NotificationUsersMigrator;
 
@@ -21,6 +22,7 @@ class CleanupHandler
         $this->maybeDeleteOldTempFiles();
         $this->cleanAbandonedTempAttachments();
         $this->cleanExpiredAuthChallenges();
+        StorageManager::processDeleteQueue();
     }
 
     public function initDailyTasks()
@@ -162,39 +164,12 @@ class CleanupHandler
 
     public function deleteTicketAttachments($ticket)
     {
-        $uploadDir = wp_upload_dir();
-        $dir = $uploadDir['basedir'] . '/' . FLUENT_SUPPORT_UPLOAD_DIR;
-
         $attachments = Attachment::where('ticket_id', $ticket->id)->get();
 
         if (!$attachments->isEmpty()) {
-            $ticketDir = $dir . '/ticket_' . $ticket->id;
-            if (is_dir($ticketDir)) {
-                $this->deleteDir($ticketDir);
-            }
-
-            foreach ($attachments as $attachment) {
-                if ($attachment->driver != 'local') {
-                    do_action('fluent_support/delete_remote_attachment_' . $attachment->driver, $attachment, $ticket->id);
-                } else if (file_exists($attachment->file_path)) {
-                    wp_delete_file($attachment->file_path);
-                }
-            }
-
+            Attachment::purgeAttachments($attachments, $ticket->id);
             Attachment::where('ticket_id', $ticket->id)->delete();
         }
-
-    }
-
-    private function deleteDir($dir)
-    {
-        if (!class_exists('\WP_Filesystem_Direct')) {
-            require_once(ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php');
-            require_once(ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php');
-        }
-
-        $fileSystemDirect = new \WP_Filesystem_Direct(false);
-        $fileSystemDirect->rmdir($dir, true);
     }
 
     public function maybeMaintanceTask()
@@ -239,7 +214,10 @@ class CleanupHandler
 
         Attachment::purgeAttachments($attachments);
 
-        Attachment::whereIn('id', $attachments->pluck('id')->toArray())->delete();
+        // Rows of remote files stay marked `deleting` for the delete job.
+        Attachment::whereIn('id', $attachments->pluck('id')->toArray())
+            ->where('status', '!=', StorageManager::STATUS_DELETING)
+            ->delete();
     }
 
 

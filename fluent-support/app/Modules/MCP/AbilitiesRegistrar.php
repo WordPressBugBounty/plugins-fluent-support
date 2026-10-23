@@ -335,12 +335,23 @@ class AbilitiesRegistrar
 
             'fluent-support/get-support-context' => [
                 'label'       => __('Get Support Context', 'fluent-support'),
-                'description' => 'START HERE: call this once at the start of a session. Returns your agent identity, whether your replies are sent or saved as drafts (replies), your signature, your queue, tickets that need attention, reference data with IDs (agents, products, mailboxes, tags), ticket counts, valid priority and status values, and guidelines. Each mailbox shows the templates of its reply and outreach emails, and you.signature shows your signature. my_queue.awaiting_your_reply lists your tickets waiting on you, oldest first (first 10); my_queue.awaiting_customer lists the ones waiting on the customer (first 5); each has a _total and a _truncated flag. needs_attention lists open tickets that are unassigned or critical, plus the ones waiting longest on an agent and those waiting on an agent past the SLA targets. Rows carry waiting_on and response_count, so open a ticket only when you need its conversation.',
+                'description' => 'START HERE: call this once at the start of a session. Returns your agent identity, whether your replies are sent or saved as drafts (replies), your signature, your queue, tickets that need attention, reference data with IDs (agents, products, mailboxes, tags), ticket counts, valid priority and status values, and guidelines. views lists the ticket queues (assigned to you, unassigned, waiting for reply, each open priority, each status) with their counts and the list-tickets arguments that open each one; get-ticket-views refreshes them. Each mailbox shows the templates of its reply and outreach emails, and you.signature shows your signature. my_queue.awaiting_your_reply lists your tickets waiting on you, oldest first (first 10); my_queue.awaiting_customer lists the ones waiting on the customer (first 5); each has a _total and a _truncated flag. needs_attention lists open tickets that are unassigned or critical, plus the ones waiting longest on an agent and those waiting on an agent past the SLA targets. Rows carry waiting_on and response_count, so open a ticket only when you need its conversation.',
                 'input_schema' => [
                     'type'       => 'object',
                     'properties' => new \stdClass(),
                 ],
                 'execute_callback' => [ManagementTools::class, 'getSupportContext'],
+                'annotations'      => ['readonly' => true, 'openWorldHint' => false],
+            ],
+
+            'fluent-support/get-ticket-views' => [
+                'label'       => __('Get Ticket Views', 'fluent-support'),
+                'description' => 'Get current ticket counts for each queue, the same views as the ticket list sidebar: assigned to you, unassigned, waiting for reply, each open priority (critical, medium, normal) and each status (open, new, active, closed, all). Each view has a count and list_tickets, the exact list-tickets arguments that return its tickets. Counts only include tickets you can see. Use it to refresh counts during a session; get-support-context includes the same views.',
+                'input_schema' => [
+                    'type'       => 'object',
+                    'properties' => new \stdClass(),
+                ],
+                'execute_callback' => [ManagementTools::class, 'getTicketViews'],
                 'annotations'      => ['readonly' => true, 'openWorldHint' => false],
             ],
 

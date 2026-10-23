@@ -3,7 +3,7 @@ Contributors: techjewel, wpmanageninja, adreastrian
 Tags: wordpress support ticket, Support Ticket, support plugin, helpdesk, customer support plugin
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 2.4.5
+Stable tag: 2.4.7
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -286,6 +286,21 @@ No external connections are established, and all processing occurs within your o
 9. All Customers
 
 == Changelog ==
+= 2.4.7 (Date: October 23, 2026) =
+* Added: Ticket list sidebar views with live counts (My Work, Needs Attention, Priority, Status, Saved Filters, Tags)
+* Added: Redesigned Customers list and profile with smart search, sorting and bulk block/unblock
+* Added: S3-compatible storage: DigitalOcean Spaces, Wasabi, Backblaze B2 and MinIO (Pro)
+* Added: "Default" AI model option that follows the recommended model
+* Improved: Faster admin; each page loads only its own code (about 73% less to download)
+* Improved: Dark Mode reworked across the plugin
+* Improved: Admin and Customer Portal now fit phones and tablets
+* Improved: Remote storage keeps Dropbox and Google Drive files private and delivers email attachments reliably (Pro)
+* Improved: Redesigned ticket activity, sidebar widgets and dashboard cards
+* Improved: AI reply drafts are shorter and in the customer's language (Pro)
+* Fixed: Piped emails showing raw HTML or entity text for some characters (Pro)
+* Fixed: Reply editor issues with saved drafts
+* Note: Dropbox users may need to reconnect once to grant the new read permission (Pro)
+
 = 2.4.5 (Date: October 09, 2026) =
 * Added: Remote Portal (Pro) — serve the Customer Portal on your main site, connected with a one-time key
 * Added: Workflow triggers On Ticket Reopened, On Agent Response, On Agent Assigned and On Customer Feedback, plus Ticket Tags, Ticket Source, Agent Priority and Feedback conditions (Pro)

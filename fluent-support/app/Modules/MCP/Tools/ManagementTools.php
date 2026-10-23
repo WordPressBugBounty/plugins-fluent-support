@@ -15,6 +15,7 @@ use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\TicketHelper;
 use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\App\Services\Tickets\TicketService;
+use FluentSupport\App\Services\Tickets\TicketStats;
 
 class ManagementTools
 {
@@ -49,7 +50,6 @@ class ManagementTools
     private static function buildContext($currentAgent)
     {
         $canSeeSensitive = PermissionManager::userCan('fst_sensitive_data');
-        $access          = new AgentTicketAccess();
 
         $agents = Agent::select(['id', 'first_name', 'last_name', 'email', 'status'])
             ->where('person_type', 'agent')
@@ -98,19 +98,16 @@ class ManagementTools
             ->get()
             ->toArray();
 
-        $statusCounts = $access->applyMailboxRestrictionScope(Ticket::selectRaw('status, COUNT(*) as cnt'))
-            ->groupBy('status')
-            ->get()
-            ->pluck('cnt', 'status');
+        // Same counts as the ticket list sidebar, so stats and views agree with what the agent can open.
+        $counts = (new TicketStats())->getSidebarCounts($currentAgent);
+        $views  = self::buildTicketViews($currentAgent, $counts);
 
         $stats = [
-            'total'      => (int) $statusCounts->sum(),
-            'new'        => (int) ($statusCounts['new'] ?? 0),
-            'active'     => (int) ($statusCounts['active'] ?? 0),
-            'closed'     => (int) ($statusCounts['closed'] ?? 0),
-            'unassigned' => $access->applyMailboxRestrictionScope(Ticket::whereNull('agent_id'))
-                ->whereNotIn('status', ['closed'])
-                ->count(),
+            'total'      => (int) ($counts['statuses']['all'] ?? 0),
+            'new'        => (int) ($counts['statuses']['new'] ?? 0),
+            'active'     => (int) ($counts['statuses']['active'] ?? 0),
+            'closed'     => (int) ($counts['statuses']['closed'] ?? 0),
+            'unassigned' => (int) $counts['open']['unassigned'],
         ];
 
         $ticketFields = ['id', 'title', 'status', 'priority', 'customer_id', 'agent_id', 'waiting_since', 'created_at', 'response_count', 'last_agent_response', 'last_customer_response'];
@@ -223,7 +220,7 @@ class ManagementTools
                 . 'Use internal notes to record decisions and escalations.';
         }
 
-        $openCount = $stats['new'] + $stats['active'];
+        $openCount = (int) ($counts['statuses']['open'] ?? 0);
 
         return MCPHelper::envelope(
             "Support context: {$openCount} open ticket(s), {$stats['unassigned']} unassigned",
@@ -262,6 +259,7 @@ class ManagementTools
                 'mailboxes'  => $mailboxes,
                 'tags'       => $tags,
                 'stats'      => $stats,
+                'views'      => $views,
                 'priorities' => ['normal', 'medium', 'critical'],
                 'statuses'   => ['new', 'active', 'closed'],
                 'uploads'    => self::uploadLimits(),
@@ -408,6 +406,69 @@ class ManagementTools
             'allowed_extensions' => \FluentSupport\App\Modules\MCP\Support\AttachmentStager::allowedExtensions(),
             'note'               => 'Per reply or note: up to max_files files, each up to max_file_size_mb as a file (base64 text is about a third larger).',
         ];
+    }
+
+    public static function getTicketViews($params)
+    {
+        $currentAgent = MCPHelper::resolveAgent();
+        if (!$currentAgent) {
+            return MCPHelper::error('unauthorized', __('No agent found for current user', 'fluent-support'));
+        }
+
+        $views  = self::buildTicketViews($currentAgent, (new TicketStats())->getSidebarCounts($currentAgent));
+        $counts = array_column($views, 'count', 'key');
+
+        $summary = sprintf(
+            '%d waiting for reply, %d assigned to you',
+            $counts['waiting_for_reply'] ?? 0,
+            $counts['assigned_to_me'] ?? 0
+        );
+        if (isset($counts['unassigned'])) {
+            $summary .= sprintf(', %d unassigned', $counts['unassigned']);
+        }
+
+        return MCPHelper::envelope($summary, ['views' => $views]);
+    }
+
+    /**
+     * The ticket list sidebar's views: each one's count and the list-tickets
+     * arguments that return the same tickets.
+     *
+     * @param \FluentSupport\App\Models\Agent $agent  The current user's agent.
+     * @param array                          $counts TicketStats::getSidebarCounts() for that agent.
+     * @return array
+     */
+    private static function buildTicketViews($agent, $counts)
+    {
+        $view = function ($key, $label, $count, $args) {
+            return ['key' => $key, 'label' => $label, 'count' => (int) $count, 'list_tickets' => $args];
+        };
+
+        $views = [
+            $view('assigned_to_me', 'Assigned to you', $counts['open']['mine'], ['status' => 'open', 'agent_id' => (int) $agent->id]),
+        ];
+
+        // Agents who only see their own tickets never see an unassigned one.
+        if (PermissionManager::getAgentTicketVisibility() !== PermissionManager::VISIBILITY_ASSIGNED_ONLY) {
+            $views[] = $view('unassigned', 'Unassigned', $counts['open']['unassigned'], ['status' => 'open', 'unassigned' => true]);
+        }
+
+        $views[] = $view('waiting_for_reply', 'Waiting for reply', $counts['open']['waiting'], ['waiting_for_reply' => true]);
+
+        // Only the priorities list-tickets accepts, highest first.
+        foreach (['critical', 'medium', 'normal'] as $priority) {
+            if (isset($counts['priorities'][$priority])) {
+                $views[] = $view('priority_' . $priority, ucfirst($priority) . ' priority (open)', $counts['priorities'][$priority], ['status' => 'open', 'priority' => $priority]);
+            }
+        }
+
+        foreach (['open', 'new', 'active', 'closed', 'all'] as $status) {
+            if (isset($counts['statuses'][$status])) {
+                $views[] = $view('status_' . $status, ucfirst($status) . ' tickets', $counts['statuses'][$status], ['status' => $status]);
+            }
+        }
+
+        return $views;
     }
 
     public static function invalidateSupportContextCache()

@@ -207,7 +207,7 @@ class TicketHelper
         $waiting = static::firstIdsBy($waitingQuery, ['last_customer_response', 'id'], $limit);
 
         if ($waiting) {
-            return static::ticketsInOrder($waiting, ['customer', 'mailbox', 'tags', 'agent']);
+            return static::showCardFields(static::ticketsInOrder($waiting, ['customer', 'mailbox', 'tags', 'agent']));
         }
 
         if (!PermissionManager::currentUserCan('fst_manage_unassigned_tickets')) {
@@ -223,7 +223,7 @@ class TicketHelper
 
         $unassigned = static::firstIdsBy($unassignedQuery, ['id'], $limit);
 
-        return static::ticketsInOrder($unassigned, ['customer', 'mailbox', 'tags']);
+        return static::showCardFields(static::ticketsInOrder($unassigned, ['customer', 'mailbox', 'tags']));
     }
 
     /**
@@ -296,6 +296,32 @@ class TicketHelper
             ->values();
     }
 
+    /**
+     * Limit the dashboard cards' people and inbox to what the cards show. The
+     * customer keeps their email, which the card shows when there is no name and
+     * the ticket view shows anyway; the IP, address and the agents' note stay out.
+     * The assigned agent may be a colleague, so it gets display fields only.
+     *
+     * @param \FluentSupport\Framework\Support\Collection $tickets
+     * @return \FluentSupport\Framework\Support\Collection
+     */
+    protected static function showCardFields($tickets)
+    {
+        foreach ($tickets as $ticket) {
+            if ($ticket->customer) {
+                $ticket->customer->setVisible(['id', 'first_name', 'last_name', 'full_name', 'photo', 'email']);
+            }
+            if ($ticket->relationLoaded('agent') && $ticket->agent) {
+                $ticket->agent->setVisible(['id', 'first_name', 'last_name', 'full_name', 'photo']);
+            }
+            if ($ticket->mailbox) {
+                $ticket->mailbox->setVisible(['id', 'name']);
+            }
+        }
+
+        return $tickets;
+    }
+
     public static function getWatcherTicketIds($agentId)
     {
         $mentioned  = TagPivot::where('source_type', 'ticket_watcher')
@@ -331,15 +357,32 @@ class TicketHelper
             ->select(['fs_tickets.*'])
             ->get();
 
-        return $tickets;
+        return static::showCardFields($tickets);
     }
 
     public static function getWatchers($watchers)
     {
         $watcherAgents = [];
+        $agentIds = [];
 
         foreach ($watchers as $watcher) {
-            $watcherAgents[] = Agent::where('id', absint($watcher->tag_id))->select(['id', 'first_name', 'last_name'])->first();
+            $agentIds[] = absint($watcher->tag_id);
+        }
+
+        if (!$agentIds) {
+            return $watcherAgents;
+        }
+
+        // email and avatar only build the photo URL; neither is sent to the browser.
+        $agents = Agent::whereIn('id', $agentIds)
+            ->select(['id', 'first_name', 'last_name', 'email', 'avatar'])
+            ->get()
+            ->keyBy('id');
+
+        foreach ($agentIds as $agentId) {
+            if (isset($agents[$agentId])) {
+                $watcherAgents[] = $agents[$agentId]->makeHidden(['email', 'avatar']);
+            }
         }
 
         return $watcherAgents;
@@ -356,8 +399,8 @@ class TicketHelper
     }
 
     /**
-     * Ticket counts by status for the current user, without the mailboxes
-     * they are restricted from.
+     * Ticket counts by status for the current user, among the tickets they can
+     * see in the list (visibility and mailbox restrictions).
      *
      * @return array{total:int, new:int, active:int, closed:int, unassigned:int}
      */
@@ -365,11 +408,11 @@ class TicketHelper
     {
         $access = new AgentTicketAccess();
 
-        $byStatus = $access->applyMailboxRestrictionScope(
+        $byStatus = $access->applyListScope(
             Ticket::query()->select('status')->selectRaw('COUNT(*) AS total')->groupBy('status')
         )->get()->pluck('total', 'status')->toArray();
 
-        $unassigned = $access->applyMailboxRestrictionScope(Ticket::query()->whereNull('agent_id'))->count();
+        $unassigned = $access->applyListScope(Ticket::query()->whereNull('agent_id'))->count();
 
         return [
             'total'      => (int) array_sum($byStatus),
