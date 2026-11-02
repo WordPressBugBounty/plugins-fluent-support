@@ -6,7 +6,7 @@ use FluentSupport\App\Models\Attachment;
 use FluentSupport\App\Models\Conversation;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Modules\PermissionManager;
-use FluentSupport\App\Services\CustomerPortalService;
+use FluentSupport\App\Modules\CustomerPortal\PortalService;
 use FluentSupport\App\Services\EmailClaimService;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Storage\StorageManager;
@@ -295,7 +295,8 @@ class ExternalPages
 
         // Same rules as the portal (blocked customers, add-on filters).
         try {
-            return (bool) (new CustomerPortalService())->checkCustomerTicketAccess($customer, $ticket);
+            PortalService::assertCanAccess($customer, $ticket);
+            return true;
         } catch (\Exception $e) {
             return false;
         }

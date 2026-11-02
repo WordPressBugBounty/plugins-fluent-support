@@ -11,7 +11,7 @@ use FluentSupport\App\Models\TagPivot;
 use FluentSupport\App\Models\TicketTag;
 use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Services\Helper;
-use FluentSupport\App\Services\Notifications\NotificationSettings;
+use FluentSupport\App\Modules\Notifications\NotificationService;
 use FluentSupport\App\Services\TranslationStrings;
 use FluentSupport\App\Services\Integrations\FluentBooking\FluentBookingService;
 use FluentSupport\App\Vite;
@@ -448,11 +448,13 @@ JS;
             // Deleting a customer needs fst_sensitive_data plus administrator rights unless
             // the site turns the administrator part off.
             'customer_delete_requires_admin' => (bool) apply_filters('fluent_support/customer_delete_requires_admin', true),
+            // Only site admins may edit what a customer wrote (to remove sensitive data).
+            'can_edit_customer_messages' => current_user_can('manage_options'),
             'pref'                       => [
                 'go_back_after_reply' => 'yes'
             ],
             'notification_integrations'  => $integrationDrivers,
-            'internal_notification_settings' => (new NotificationSettings())->get(false),
+            'internal_notification_settings' => NotificationService::settings(),
             // Site time, like every date the API sends; relative times compare the two.
             'server_time'                => current_time('mysql'),
             'has_email_parser'           => defined('FLUENTSUPPORTPRO_PLUGIN_VERSION'),
@@ -467,7 +469,6 @@ JS;
             'max_file_upload'            => Helper::getBusinessSettings('max_file_upload', 3),
             'ajaxurl'                    => admin_url('admin-ajax.php'),
             'auth_provider'              => Helper::getAuthProvider(),
-            'fluent_bot_integration'     =>  Helper::fluentBotIntegrationStatus(),
         ));
 
         $appVars['fluent_booking'] = (new FluentBookingService())->getStatus();

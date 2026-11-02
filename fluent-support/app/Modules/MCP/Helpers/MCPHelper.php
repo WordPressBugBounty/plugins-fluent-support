@@ -749,8 +749,7 @@ class MCPHelper
      */
     public static function fireAgentAssignmentSideEffects(Ticket $ticket, Agent $actingAgent, $previousAgentId)
     {
-        (new TicketService())->onAgentChange($ticket, $actingAgent);
-        do_action('fluent_support/agent_assigned_to_ticket', $ticket->agent, $ticket, $actingAgent, $previousAgentId);
+        (new TicketService())->afterAgentAssigned($ticket, $actingAgent, $previousAgentId);
     }
 
     public static function formatDuration($seconds)

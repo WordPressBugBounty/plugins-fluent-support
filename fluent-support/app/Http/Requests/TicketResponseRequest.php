@@ -35,7 +35,8 @@ class TicketResponseRequest extends RequestGuard
             'conversation_type' => 'sanitize_text_field',
             'close_ticket' => 'sanitize_text_field',
             'ticket_id' => 'intval',
-            'informational_reply' => 'rest_sanitize_boolean'
+            'informational_reply' => 'rest_sanitize_boolean',
+            'scheduled_at' => 'intval'
         ];
 
         if( $data && is_array($data) ) {

@@ -2,6 +2,7 @@
 
 namespace FluentSupport\App\Services;
 
+use FluentSupport\App\Services\Tickets\ResponseService;
 use Exception;
 use FluentSupport\App\Models\Conversation;
 
@@ -21,12 +22,7 @@ class FluentBoardsService
 
         $agent = Helper::getAgentByUserId(get_current_user_id());
 
-        Conversation::create([
-            'ticket_id'         => $task->source_id,
-            'person_id'         => $agent->id,
-            'conversation_type' => 'internal_info',
-            'content'           => $internalNote
-        ]);
+        ResponseService::addActivity($task->source_id, $agent, $internalNote);
     }
 
     public function addComment($task)

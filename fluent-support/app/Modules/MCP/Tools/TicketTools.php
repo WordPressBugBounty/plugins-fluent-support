@@ -7,6 +7,7 @@ use FluentSupport\App\Models\Conversation;
 use FluentSupport\App\Models\Customer;
 use FluentSupport\App\Models\Person;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Modules\Customers\CustomerService;
 use FluentSupport\App\Modules\MCP\Helpers\MCPHelper;
 use FluentSupport\App\Modules\MCP\Support\CustomerMetaEnricher;
 use FluentSupport\App\Modules\MCP\Support\TicketAccessGuard;
@@ -15,6 +16,7 @@ use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\MailerInbox\MailBoxService;
 use FluentSupport\App\Services\ProfileInfoService;
 use FluentSupport\App\Services\Tickets\AgentTicketAccess;
+use FluentSupport\App\Services\Tickets\TicketQuery;
 use FluentSupport\App\Services\Tickets\ResponseService;
 use FluentSupport\App\Services\Tickets\TicketService;
 
@@ -29,7 +31,13 @@ class TicketTools
             return MCPHelper::error('unauthorized', __('No agent found for current user', 'fluent-support'));
         }
 
-        $query = Ticket::with([
+        $args = self::listArgs($params);
+        if (is_wp_error($args)) {
+            return $args;
+        }
+
+        // Sorted below, for the keyset cursor.
+        $query = (new TicketQuery($args + ['sort_by' => false]))->query()->with([
             'customer' => function ($q) {
                 $q->select(['id', 'first_name', 'last_name', 'email']);
             },
@@ -39,15 +47,6 @@ class TicketTools
             'product',
             'tags',
         ]);
-
-        $filterError = self::applyFilters($query, $params);
-        if (is_wp_error($filterError)) {
-            return $filterError;
-        }
-
-        do_action_ref_array('fluent_support/tickets_query_by_permission_ref', [&$query]);
-
-        (new AgentTicketAccess())->applyMailboxRestrictionScope($query);
 
         // Sort columns that keyset pagination supports. waiting_since, updated_at and
         // response_count have composite (col,id) indexes (TicketsMigrator); the
@@ -198,84 +197,52 @@ class TicketTools
         return $decoded;
     }
 
-    private static function applyFilters($query, $params)
+    /**
+     * The list-tickets parameters as TicketQuery arguments, or an error for a bad date.
+     */
+    private static function listArgs($params)
     {
-        $filters = [];
+        // Empty values are left out: a 0 would match "no product" or "no mailbox".
+        $args = array_filter([
+            'customer_id'          => (int) ($params['customer_id'] ?? 0),
+            'agent_id'             => !empty($params['agent_id']) ? (int) $params['agent_id'] : null,
+            'product_id'           => (int) ($params['product_id'] ?? 0),
+            'mailbox_id'           => (int) ($params['mailbox_id'] ?? 0),
+            'priority'             => !empty($params['priority']) ? MCPHelper::normalizePriority($params['priority']) : null,
+            'client_priority'      => !empty($params['client_priority']) ? MCPHelper::normalizePriority($params['client_priority']) : null,
+            'ticket_tags'          => !empty($params['tags']) ? array_map('intval', (array) $params['tags']) : null,
+            'unassigned'           => !empty($params['unassigned']),
+            'needs_first_response' => !empty($params['needs_first_response']),
+            'search'               => sanitize_text_field($params['search'] ?? ''),
+            'deep_search'          => true,
+        ]);
 
-        if (!empty($params['status'])) {
-            $filters['status_type'] = $params['status'];
-        } else if (!empty($params['waiting_for_reply']) || !empty($params['waiting_on'])) {
-            // Closed tickets aren't waiting on anyone, so default to open.
-            $filters['status_type'] = 'open';
-        }
-        if (!empty($params['agent_id'])) {
-            $filters['agent_id'] = (int) $params['agent_id'];
-        }
-        if (!empty($params['product_id'])) {
-            $filters['product_id'] = (int) $params['product_id'];
-        }
-        if (!empty($params['mailbox_id'])) {
-            $filters['mailbox_id'] = (int) $params['mailbox_id'];
-        }
-        if (!empty($params['priority'])) {
-            $filters['priority'] = MCPHelper::normalizePriority($params['priority']);
-        }
-        if (!empty($params['client_priority'])) {
-            $filters['client_priority'] = MCPHelper::normalizePriority($params['client_priority']);
-        }
-        if (!empty($params['tags'])) {
-            $filters['ticket_tags'] = array_map('intval', (array) $params['tags']);
-        }
         $waitingOn = $params['waiting_on'] ?? '';
+        if (!empty($params['status'])) {
+            $args['status_type'] = $params['status'];
+        } elseif (!empty($params['waiting_for_reply']) || $waitingOn) {
+            // Closed tickets aren't waiting on anyone, so default to open.
+            $args['status_type'] = 'open';
+        }
         if (!empty($params['waiting_for_reply']) || $waitingOn === 'agent') {
-            $filters['waiting_for_reply'] = 'yes';
+            $args['waiting_for_reply'] = 'yes';
         } elseif ($waitingOn === 'customer') {
             // We replied last: the ticket waits on the customer (as my_queue.awaiting_customer).
-            $query->whereColumn('last_customer_response', '<', 'last_agent_response');
+            $args['waiting_on_customer'] = true;
         }
 
-        if (!empty($params['customer_id'])) {
-            $query->where('customer_id', (int) $params['customer_id']);
-        }
-
-        if (!empty($params['unassigned'])) {
-            $query->whereNull('agent_id');
-        }
-
-        if (!empty($params['needs_first_response'])) {
-            $query->where('response_count', 0)->whereNotIn('status', ['closed']);
-        }
-
-        $query->applyFilters($filters);
-
-        foreach (['created_after' => '>=', 'created_before' => '<='] as $field => $op) {
+        foreach (['created_after', 'created_before'] as $field) {
             if (empty($params[$field])) {
                 continue;
             }
             try {
-                $d = new \DateTime(sanitize_text_field($params[$field]));
-                $query->where('created_at', $op, $d->format('Y-m-d H:i:s'));
+                $args[$field] = (new \DateTime(sanitize_text_field($params[$field])))->format('Y-m-d H:i:s');
             } catch (\Exception $e) {
                 return MCPHelper::error('invalid_param', sprintf(__("Invalid date format for '%s'", 'fluent-support'), $field), ['fields' => [$field], 'hint' => 'Use YYYY-MM-DD or ISO 8601']);
             }
         }
 
-        if (!empty($params['search'])) {
-            $search = sanitize_text_field($params['search']);
-            $query->where(function ($q) use ($search) {
-                $q->where('title', 'LIKE', "%{$search}%")
-                  ->orWhere('content', 'LIKE', "%{$search}%")
-                  ->orWhere('id', '=', is_numeric($search) ? (int) $search : 0)
-                  ->orWhereHas('customer', function ($cq) use ($search) {
-                      $cq->where('email', 'LIKE', "%{$search}%")
-                         ->orWhere('first_name', 'LIKE', "%{$search}%")
-                         ->orWhere('last_name', 'LIKE', "%{$search}%");
-                  })
-                  ->orWhereHas('responses', function ($rq) use ($search) {
-                      $rq->where('content', 'LIKE', "%{$search}%");
-                  });
-            });
-        }
+        return $args;
     }
 
     public static function getTicket($params)
@@ -398,10 +365,13 @@ class TicketTools
 
             // Snapshot the newest id first and read up to it, so a reply that lands
             // mid-call is not reported in latest_response_id without being returned.
-            $latestId = (int) \FluentSupport\App\Models\Conversation::where('ticket_id', $ticket->id)->max('id');
+            $latestId = (int) \FluentSupport\App\Models\Conversation::where('ticket_id', $ticket->id)
+                ->where('conversation_type', '!=', 'schedule')
+                ->max('id');
 
             $query = \FluentSupport\App\Models\Conversation::where('ticket_id', $ticket->id)
                 ->where('id', '<=', $latestId)
+                ->where('conversation_type', '!=', 'schedule')
                 ->with(['person', 'attachments']);
 
             if ($responseId) {
@@ -471,34 +441,13 @@ class TicketTools
             return MCPHelper::error('invalid_param', __('A valid customer_email is required', 'fluent-support'), ['fields' => ['customer_email']]);
         }
 
-        $customer = Customer::where('email', $email)->first();
-
-        if (!$customer) {
-            $customerData = [
-                'email'      => $email,
-                'first_name' => sanitize_text_field($params['customer_first_name'] ?? ''),
-                'last_name'  => sanitize_text_field($params['customer_last_name'] ?? ''),
-            ];
-
-            $wpUser = get_user_by('email', $email);
-            if ($wpUser) {
-                $customerData['user_id'] = $wpUser->ID;
-                if (!$customerData['first_name']) {
-                    $customerData['first_name'] = $wpUser->first_name ?: $wpUser->display_name;
-                }
-                if (!$customerData['last_name']) {
-                    $customerData['last_name'] = $wpUser->last_name;
-                }
-            }
-
-            $customerData = array_filter($customerData);
-            $customer     = Customer::create($customerData);
-
-            if (!$customer || !$customer->exists) {
-                return MCPHelper::error('customer_create_failed', __('Could not create a customer record for this email', 'fluent-support'));
-            }
-
-            do_action('fluent_support/customer_created', $customer);
+        $customer = CustomerService::findOrCreate(array_filter([
+            'email'      => $email,
+            'first_name' => sanitize_text_field($params['customer_first_name'] ?? ''),
+            'last_name'  => sanitize_text_field($params['customer_last_name'] ?? ''),
+        ]));
+        if (!$customer || !$customer->exists) {
+            return MCPHelper::error('customer_create_failed', __('Could not create a customer record for this email', 'fluent-support'));
         }
 
         $ticketData = [
@@ -666,10 +615,7 @@ class TicketTools
             return $err;
         }
 
-        $intFields = ['product_id'];
         $updatable = ['title', 'priority', 'status', 'product_id'];
-        $reopen    = false;
-        $changed   = false;
 
         // Validate the target mailbox (if any) up front, before any write, so
         // a bad mailbox_id/agent_id below never leaves a partial change behind.
@@ -726,6 +672,7 @@ class TicketTools
             }
         }
 
+        $changes = [];
         foreach ($updatable as $field) {
             if (!isset($params[$field])) {
                 continue;
@@ -736,14 +683,11 @@ class TicketTools
                 if ($pid > 0 && !\FluentSupport\App\Models\Product::find($pid)) {
                     return MCPHelper::error('invalid_param', __('The specified product does not exist', 'fluent-support'), ['fields' => ['product_id'], 'next_step' => 'Use get-support-context to see available products and their IDs']);
                 }
-                $ticket->product_id = $pid ?: null;
-                $changed = true;
+                $changes['product_id'] = $pid;
                 continue;
             }
 
-            $value = in_array($field, $intFields, true)
-                ? (int) $params[$field]
-                : sanitize_text_field($params[$field]);
+            $value = sanitize_text_field($params[$field]);
 
             if ($field === 'priority') {
                 $value = MCPHelper::normalizePriority($value);
@@ -754,34 +698,29 @@ class TicketTools
                 if (!in_array($value, $allowedStatuses, true)) {
                     return MCPHelper::error('invalid_param', sprintf(__("Invalid status '%s'", 'fluent-support'), $value), ['fields' => ['status'], 'allowed' => $allowedStatuses]);
                 }
-                if ($ticket->status === 'closed') {
-                    // status=active reopens a closed ticket, as reopen in the ticket view does.
-                    if ($value !== 'active') {
-                        return MCPHelper::error(
-                            'ticket_closed',
-                            __('This ticket is closed. Pass status=active to reopen it.', 'fluent-support'),
-                            ['fields' => ['status'], 'retryable' => false]
-                        );
-                    }
-                    $reopen = true;
-                    continue;
+                // status=active reopens a closed ticket, as reopen in the ticket view does.
+                if ($ticket->status === 'closed' && $value !== 'active') {
+                    return MCPHelper::error(
+                        'ticket_closed',
+                        __('This ticket is closed. Pass status=active to reopen it.', 'fluent-support'),
+                        ['fields' => ['status'], 'retryable' => false]
+                    );
                 }
             }
 
-            $ticket->{$field} = $value;
-            $changed = true;
+            $changes[$field] = $value;
         }
 
-        if ($reopen) {
-            // Saves the field changes above too, and fires the reopen hooks.
-            (new TicketService())->reopen($ticket, $agent);
+        // The same write path as the ticket view: activity line, hooks, reopen.
+        try {
+            $changed = (new TicketService())->change($ticket, $changes, $agent);
+        } catch (\FluentSupport\App\Exceptions\ApiException $e) {
+            return MCPHelper::error('invalid_param', $e->getMessage(), ['fields' => array_keys($changes)]);
         }
+        $reopen = isset($changed['status']) && $changed['status'][0] === 'closed';
 
         if ($assignTarget) {
-            // Also saves the field changes above.
             MCPHelper::applyAgentAssignment($ticket, $assignTarget, $agent);
-        } elseif ($changed) {
-            $ticket->save();
         }
 
         // Move the mailbox last, after the assignment/scalar changes are

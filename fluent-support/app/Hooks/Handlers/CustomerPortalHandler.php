@@ -2,6 +2,7 @@
 
 namespace FluentSupport\App\Hooks\Handlers;
 
+use FluentSupport\App\Modules\Customers\CustomerService;
 use FluentSupport\App\App;
 use FluentSupport\App\Models\Customer;
 use FluentSupport\App\Models\Product;
@@ -234,7 +235,7 @@ class CustomerPortalHandler
             $onBehalf = $this->processCustomFields($customFields, $onBehalf);
         }
 
-        return Customer::maybeCreateCustomer($onBehalf);
+        return CustomerService::findOrCreate($onBehalf);
     }
 
     private function processCustomFields($customFields, $onBehalf)

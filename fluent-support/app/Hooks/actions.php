@@ -6,7 +6,7 @@ defined('ABSPATH') or die;
  * @var $app FluentSupport\Framework\Foundation\Application
  */
 
-(new \FluentSupport\App\Hooks\Handlers\AuthHandler)->init();
+(new \FluentSupport\App\Modules\Auth\AuthForms)->init();
 
 $app->addCustomAction('handle_exception', 'ExceptionHandler@handle');
 
@@ -25,7 +25,7 @@ add_action('init', function () {
 
 (new \FluentSupport\App\Hooks\Handlers\AIActivityLogger())->init();
 
-(new \FluentSupport\App\Hooks\Handlers\InternalNotificationHandler())->init();
+(new \FluentSupport\App\Modules\Notifications\NotificationListener())->register();
 
 $app->addAction('fluent_support/ticket_created', 'EmailNotificationHandler@ticketCreated', 10, 2);
 $app->addAction('fluent_support/response_added_by_agent', 'EmailNotificationHandler@agentReplied', 10, 3);
@@ -89,3 +89,33 @@ $app->addAction('init', 'BlockEditorHandler@init');
 // ability/server hooks only fire when the Abilities API or MCP adapter exists.
 \FluentSupport\App\Modules\MCP\MCPInit::boot();
 
+
+// Feature modules (app/Modules/{Name}/routes.php).
+/** @var \FluentSupport\Framework\Foundation\Application $app */
+$app->router->group(function ($router) {
+    require FLUENT_SUPPORT_PLUGIN_PATH . 'app/Modules/CustomerPortal/routes.php';
+});
+$app->router->group(function ($router) {
+    require FLUENT_SUPPORT_PLUGIN_PATH . 'app/Modules/Auth/routes.php';
+});
+$app->router->group(function ($router) {
+    require FLUENT_SUPPORT_PLUGIN_PATH . 'app/Modules/TicketImport/routes.php';
+});
+$app->router->group(function ($router) {
+    require FLUENT_SUPPORT_PLUGIN_PATH . 'app/Modules/Notifications/routes.php';
+});
+$app->router->group(function ($router) {
+    require FLUENT_SUPPORT_PLUGIN_PATH . 'app/Modules/AgentGroups/routes.php';
+});
+$app->router->group(function ($router) {
+    require FLUENT_SUPPORT_PLUGIN_PATH . 'app/Modules/Reports/routes.php';
+});
+$app->router->group(function ($router) {
+    require FLUENT_SUPPORT_PLUGIN_PATH . 'app/Modules/Customers/routes.php';
+});
+$app->router->group(function ($router) {
+    require FLUENT_SUPPORT_PLUGIN_PATH . 'app/Modules/Agents/routes.php';
+});
+$app->router->group(function ($router) {
+    require FLUENT_SUPPORT_PLUGIN_PATH . 'app/Modules/SystemTools/routes.php';
+});

@@ -1,4 +1,4 @@
-import{b5 as t,aB as e,b6 as n,b7 as r}from"./app.js?ver=2.4.7";var o={exports:{}};const i=t(e);
+import{b5 as t,aG as e,b6 as n,b7 as r}from"./app.js?ver=2.5.0";var o={exports:{}};const i=t(e);
 /**!
  * Sortable 1.14.0
  * @author	RubaXa   <trash@rubaxa.org>

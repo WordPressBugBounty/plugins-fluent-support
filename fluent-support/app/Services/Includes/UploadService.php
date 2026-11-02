@@ -85,7 +85,7 @@ class UploadService
      */
     public function _handleEmailAttachments($file, $ticketId = null, $acceptedMimes = [])
     {
-        $fileContent = $this->requestContent($file['url'], $acceptedMimes);
+        $fileContent = $this->requestContent($file['url'], $acceptedMimes, $file['filename']);
 
         if (!$fileContent) {
             return null;
@@ -120,9 +120,10 @@ class UploadService
     /**
      * @param string $contentUrl
      * @param array $acceptedMimes accepted mime types for file upload
+     * @param string $filename the attachment's file name, to judge a text/plain file by its extension
      * @return string|null Response body, or null on error, rejected type or non-2xx status.
      */
-    public function requestContent($contentUrl, $acceptedMimes = [])
+    public function requestContent($contentUrl, $acceptedMimes = [], $filename = '')
     {
         $response = wp_safe_remote_request($contentUrl, [
             'method'  => 'GET',
@@ -133,7 +134,14 @@ class UploadService
             return;
         }
 
-        $contentType = wp_remote_retrieve_header($response, 'content-type');
+        // A text type usually arrives with a charset (`text/markdown; charset=utf-8`).
+        $contentType = strtolower(trim(explode(';', (string) wp_remote_retrieve_header($response, 'content-type'))[0]));
+
+        // Mail clients often declare a CSV as text/plain. Judge such a file by its extension;
+        // FileSystem::putAsContent() still checks the content against that extension.
+        if ($contentType === 'text/plain' && $filename) {
+            $contentType = wp_check_filetype($filename, FileSystem::ticketMimeTypes())['type'] ?: $contentType;
+        }
 
         if ($acceptedMimes && !in_array($contentType, $acceptedMimes)) {
             return;

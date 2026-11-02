@@ -2,173 +2,150 @@
 
 namespace FluentSupport\App\Http\Controllers;
 
-
+use FluentSupport\App\Exceptions\ApiException;
+use FluentSupport\App\Hooks\Handlers\ReCaptchaHandler;
 use FluentSupport\App\Models\MailBox;
 use FluentSupport\App\Models\Meta;
-use FluentSupport\App\Models\Product;
+use FluentSupport\App\Modules\Notifications\NotificationService;
 use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Integrations\AI\AIProviderFactory;
 use FluentSupport\App\Services\Storage\StorageManager;
 use FluentSupport\Database\Migrations\AIActivityLogsMigrator;
 use FluentSupport\Framework\Http\Request\Request;
-use FluentSupport\App\Hooks\Handlers\ReCaptchaHandler;
 use FluentSupport\Framework\Support\Arr;
 
 /**
- *  SettingsController class is responsible for all settings
- * This class is responsible for all request related to settings under global settings tab
- * @package FluentSupport\App\Http\Controllers
- *
- * @version 1.0.0
+ * The settings pages (settings/*): global business settings, in-app
+ * notifications, FluentCRM, the onboarding wizard, reCAPTCHA, the AI provider
+ * and remote file storage.
  */
 class SettingsController extends Controller
 {
     /**
-     * getSettings method will return the settings by settings key
-     * @param Request $request
-     * @return array|array[]
+     * The settings pages that read and save through GET/POST settings.
      */
+    const PAGES = ['global_business_settings', NotificationService::OPTION_KEY];
+
+    const FLUENTCRM_KEY = '_fluentcrm_intergration_settings';
+
+    const FLUENTCRM_LOGO = 'assets/images/fluentcrm-logo.svg';
+
     public function getSettings(Request $request)
     {
-        $settingsKey = $request->getSafe('settings_key', 'sanitize_text_field');
-
-        return (new Settings)->get($settingsKey);
-    }
-
-    /**
-     * getIntegrationSettings method will return the settings for integration
-     * @param Request $request
-     * @return array
-     */
-    public function getIntegrationSettings(Request $request)
-    {
-        $settings = Meta::where('object_type', 'integration_settings')->get();
-        $integrationSettings = [];
-        foreach ($settings as $index => $setting) {
-            $data = Helper::safeUnserialize($setting->value);
-            if (!empty($data['status']) && $data && $data['status'] == 'yes') {
-                $integrationSettings[] = $setting->key;
-            }
+        $key = $request->getSafe('settings_key', 'sanitize_text_field');
+        if (!in_array($key, self::PAGES, true)) {
+            throw ApiException::notFound();
         }
-        return $integrationSettings;
+
+        return (new Settings())->get($key);
     }
 
     /**
-     * saveSettings method will save the requested settings data by setting key
-     * @param Request $request
-     * @return array
+     * Saves one settings page. Values are plain text, except the login
+     * message (allowed HTML); FluentCRM keeps only its own fields.
      */
     public function saveSettings(Request $request)
     {
-        $settingsKey = $request->getSafe('settings_key', 'sanitize_text_field');
-        $settings = wp_unslash($request->get('settings', null));
+        $key = $request->getSafe('settings_key', 'sanitize_text_field');
+        $input = $request->get('settings', []);
+        $input = is_array($input) ? $input : [];
 
-        // wp-editor fields: sanitize with wp_kses_post (same approach as Fluent Cart)
-        $htmlFields = ['login_message'];
-        $htmlValues = [];
-        if (is_array($settings)) {
-            foreach ($htmlFields as $field) {
-                if (isset($settings[$field])) {
-                    $htmlValues[$field] = wp_kses_post($settings[$field]);
-                }
+        if ($key === self::FLUENTCRM_KEY) {
+            $tags = array_values(array_filter(array_map('absint', array_map(fn($tag) => preg_replace('/\D/', '', (string) $tag), (array) Arr::get($input, 'assigned_tags', [])))));
+            Helper::updateOption($key, [
+                'enabled'        => Arr::get($input, 'enabled') === 'yes' ? 'yes' : 'no',
+                'default_status' => Arr::get($input, 'default_status') === 'pending' ? 'pending' : 'subscribed',
+                'assigned_list'  => absint(Arr::get($input, 'assigned_list', 0)),
+                'assigned_tags'  => $tags,
+            ]);
+        } elseif (in_array($key, self::PAGES, true)) {
+            $settings = map_deep($input, 'sanitize_text_field');
+            if (isset($input['login_message'])) {
+                $settings['login_message'] = wp_kses_post($input['login_message']);
+            }
+            (new Settings())->save($key, $settings);
+        } else {
+            throw ApiException::invalid(__('Unknown settings.', 'fluent-support'));
+        }
+
+        return ['message' => __('Settings has been updated', 'fluent-support')];
+    }
+
+    /**
+     * The keys of the switched-on chat integrations (the agent form shows
+     * their fields).
+     */
+    public function getIntegrationSettings()
+    {
+        $keys = [];
+        foreach (Meta::where('object_type', 'integration_settings')->get(['key', 'value']) as $row) {
+            if (Arr::get((array) Helper::safeUnserialize($row->value), 'status') === 'yes') {
+                $keys[] = $row->key;
             }
         }
 
-        $settings = is_array($settings) ? map_deep($settings, 'sanitize_text_field') : [];
-
-        // Restore HTML fields
-        foreach ($htmlValues as $field => $value) {
-            $settings[$field] = $value;
-        }
-
-        (new Settings)->save($settingsKey, $settings);
-
-        return [
-            'message' => __('Settings has been updated', 'fluent-support')
-        ];
+        return $keys;
     }
 
-    /**
-     * getPages method will return the list of pages created in WP
-     * @return array
-     */
     public function getPages()
     {
-        return [
-            'pages' => Helper::getWPPages()
-        ];
+        return ['pages' => Helper::getWPPages()];
     }
 
     /**
-     * setupPortal method will setup the support portal
-     * @param Request $request
-     * @return array
-     * @throws \FluentSupport\Framework\Validator\ValidationException
+     * The onboarding wizard: the first mailbox (only when there is none) and
+     * the portal page, picked or created.
      */
     public function setupPortal(Request $request)
     {
-        $mailbox = $request->get('mailbox', null);
-        $mailbox = is_array($mailbox) ? [
-            'name'     => isset($mailbox['name']) ? sanitize_text_field($mailbox['name']) : '',
-            'email'    => isset($mailbox['email']) ? sanitize_email($mailbox['email']) : '',
-            'box_type' => isset($mailbox['box_type']) ? sanitize_key($mailbox['box_type']) : '',
-            'is_default' => isset($mailbox['is_default']) ? sanitize_text_field($mailbox['is_default']) : 'yes',
-        ] : [];
-
-        $this->validate($mailbox, [
-            'name'     => 'required',
-            'email'    => 'required|email',
-            'box_type' => 'required'
+        $mailbox = (array) $request->get('mailbox', []);
+        $mailbox = [
+            'name'       => sanitize_text_field(Arr::get($mailbox, 'name', '')),
+            'email'      => sanitize_email(Arr::get($mailbox, 'email', '')),
+            'box_type'   => sanitize_key(Arr::get($mailbox, 'box_type', '')),
+            'is_default' => 'yes',
+        ];
+        $errors = array_filter([
+            'name'     => $mailbox['name'] ? null : ['required' => __('The name field is required.', 'fluent-support')],
+            'email'    => is_email($mailbox['email']) ? null : ['email' => __('The email must be a valid email address.', 'fluent-support')],
+            'box_type' => $mailbox['box_type'] ? null : ['required' => __('The box type field is required.', 'fluent-support')],
         ]);
-
-        $settings = $request->get('global_settings', null);
-        $settings = is_array($settings) ? [
-            'create_portal_page' => isset($settings['create_portal_page']) ? sanitize_text_field($settings['create_portal_page']) : 'no',
-            'portal_page_id'     => isset($settings['portal_page_id']) ? intval($settings['portal_page_id']) : 0,
-        ] : [];
-
-        $createPage = $settings['create_portal_page'] == 'yes';
-
-        if (!$createPage && empty($settings['portal_page_id'])) {
-            Helper::getSafeErrorMessage(new \Exception(__('Please select a page or enable create page', 'fluent-support')));
+        if ($errors) {
+            throw new ApiException(current(current($errors)), 422, ['errors' => $errors]);
         }
 
-        if ($createPage) {
-            // we have to create the page
-            $page_id = wp_insert_post(
-                array(
-                    'comment_status' => 'close',
-                    'ping_status'    => 'close',
-                    'post_author'    => get_current_user_id(),
-                    'post_title'     => __('Support Portal', 'fluent-support'),
-                    'post_status'    => 'publish',
-                    'post_content'   => '<!-- wp:shortcode -->[fluent_support_portal]<!-- /wp:shortcode -->',
-                    'post_type'      => 'page'
-                )
-            );
+        $page = (array) $request->get('global_settings', []);
+        if (Arr::get($page, 'create_portal_page') === 'yes') {
+            $pageId = wp_insert_post([
+                'comment_status' => 'close',
+                'ping_status'    => 'close',
+                'post_author'    => get_current_user_id(),
+                'post_title'     => __('Support Portal', 'fluent-support'),
+                'post_status'    => 'publish',
+                'post_content'   => '<!-- wp:shortcode -->[fluent_support_portal]<!-- /wp:shortcode -->',
+                'post_type'      => 'page'
+            ]);
         } else {
-            $page_id = intval($settings['portal_page_id']);
+            $pageId = absint(Arr::get($page, 'portal_page_id', 0));
+        }
+        if (!$pageId) {
+            throw ApiException::invalid(__('Please select a page or enable create page', 'fluent-support'));
         }
 
         $newMailBox = MailBox::first();
         if (!$newMailBox) {
-            $mailbox['is_default'] = 'yes';
-            $mailbox['created_by'] = get_current_user_id();
-            $mailbox['settings']['admin_email_address'] = $mailbox['email'];
-            $newMailBox = MailBox::create($mailbox);
+            $newMailBox = MailBox::create($mailbox + [
+                'created_by' => get_current_user_id(),
+                'settings'   => ['admin_email_address' => $mailbox['email']],
+            ]);
         }
 
-        $settingsClass = new Settings();
-        $globalSettings = $settingsClass->globalBusinessSettings();
-
-        $globalSettings['portal_page_id'] = $page_id;
-
-        $settingsClass->save('global_business_settings', $globalSettings);
-
+        $settings = new Settings();
+        $globalSettings = ['portal_page_id' => $pageId] + $settings->globalBusinessSettings();
+        $settings->save('global_business_settings', $globalSettings);
 
         if (defined('WC_PLUGIN_FILE')) {
-            // URL Flash
             flush_rewrite_rules(false);
         }
 
@@ -178,29 +155,60 @@ class SettingsController extends Controller
             'mailboxes'       => MailBox::select(['id', 'name', 'settings'])->get(),
             'has_fluentform'  => defined('FLUENTFORM')
         ];
-
     }
 
     /**
-     * getFluentCRMSettings method will return the settings for Fluent CRM
-     * @param Request $request
-     * @return array
+     * The wizard's last step: Fluent Forms, data sharing, the newsletter opt-in.
      */
-    public function getFluentCRMSettings(Request $request)
+    public function setupInstallation(Request $request)
     {
-        if (defined('FLUENTCRM')) {
-            $settingDefault = [
-                'enabled'        => 'no',
-                'default_status' => 'subscribed',
-                'assigned_list'  => '',
-                'assigned_tags'  => []
-            ];
+        if ($request->getSafe('install_fluentform', 'sanitize_text_field') === 'yes' && !defined('FLUENTFORM') && current_user_can('install_plugins')) {
+            $this->installPlugin('fluentform', 'fluentform.php');
+        }
 
-            $settings = Helper::getOption('_fluentcrm_intergration_settings');
+        if ($request->getSafe('share_essentials', 'sanitize_text_field') === 'yes') {
+            Helper::updateOption('_share_essential', 'yes');
+        }
 
-            $settings = wp_parse_args($settings, $settingDefault);
+        $email = $request->getSafe('optin_email', 'sanitize_email');
+        if ($email && is_email($email)) {
+            $user = wp_get_current_user();
+            wp_remote_post(add_query_arg([
+                'answers'    => [
+                    'website'        => site_url(),
+                    'email'          => $email,
+                    'first_name'     => $user->first_name,
+                    'last_name'      => $user->last_name,
+                    'name'           => $user->display_name,
+                    'has_fluentform' => defined('FLUENTFORM') ? 'yes' : 'no'
+                ],
+                'questions'  => array_combine($keys = ['website', 'first_name', 'last_name', 'email', 'name', 'has_fluentform'], $keys),
+                'user'       => ['email' => $email],
+                'fb_capture' => 1,
+                'form_id'    => 77
+            ], 'https://wpmanageninja.com/'));
+        }
 
-            $settingsFields = [
+        return ['message' => __('Installation has been completed', 'fluent-support')];
+    }
+
+    /**
+     * The FluentCRM page: its settings and the lists and tags to pick from,
+     * or only that FluentCRM isn't installed.
+     */
+    public function getFluentCRMSettings()
+    {
+        $logo = FLUENT_SUPPORT_PLUGIN_URL . self::FLUENTCRM_LOGO;
+        if (!defined('FLUENTCRM')) {
+            return ['is_installed' => false, 'fluentcrm_logo' => $logo];
+        }
+
+        $dependency = ['depends_on' => 'enabled', 'operator' => '=', 'value' => 'yes'];
+
+        return [
+            'is_installed'    => true,
+            'settings'        => wp_parse_args(Helper::getOption(self::FLUENTCRM_KEY), ['enabled' => 'no', 'default_status' => 'subscribed', 'assigned_list' => '', 'assigned_tags' => []]),
+            'settings_fields' => [
                 'enabled'        => [
                     'type'           => 'inline-checkbox',
                     'true_label'     => 'yes',
@@ -211,107 +219,67 @@ class SettingsController extends Controller
                     'type'        => 'input-radio',
                     'label'       => __('Default status for new contacts', 'fluent-support'),
                     'options'     => [
-                        [
-                            'id'    => 'subscribed',
-                            'label' => __('Subscribed', 'fluent-support')
-                        ],
-                        [
-                            'id'    => 'pending',
-                            'label' => __('Pending', 'fluent-support')
-                        ]
+                        ['id' => 'subscribed', 'label' => __('Subscribed', 'fluent-support')],
+                        ['id' => 'pending', 'label' => __('Pending', 'fluent-support')]
                     ],
-                    'dependency'  => [
-                        'depends_on' => 'enabled',
-                        'operator'   => '=',
-                        'value'      => 'yes'
-                    ],
+                    'dependency'  => $dependency,
                     'inline_help' => __('Select the default status for new contacts. If you select pending and it\'s a new contact then a double optin email will be sent', 'fluent-support')
                 ],
                 'assigned_list'  => [
                     'type'       => 'input-options',
                     'label'      => __('Add to FluentCRM list (optional)', 'fluent-support'),
                     'options'    => \FluentCrm\App\Models\Lists::select(['id', 'title'])->orderBy('title', 'ASC')->get(),
-                    'dependency' => [
-                        'depends_on' => 'enabled',
-                        'operator'   => '=',
-                        'value'      => 'yes'
-                    ],
+                    'dependency' => $dependency,
                 ],
                 'assigned_tags'  => [
                     'type'       => 'input-options',
                     'multiple'   => true,
                     'label'      => __('Add to Tags', 'fluent-support'),
                     'options'    => \FluentCrm\App\Models\Tag::select(['id', 'title'])->orderBy('title', 'ASC')->get(),
-                    'dependency' => [
-                        'depends_on' => 'enabled',
-                        'operator'   => '=',
-                        'value'      => 'yes'
-                    ]
+                    'dependency' => $dependency
                 ]
-            ];
+            ],
+            'fluentcrm_logo'  => $logo
+        ];
+    }
 
-            return [
-                'is_installed'    => true,
-                'settings'        => $settings,
-                'settings_fields' => $settingsFields,
-                'fluentcrm_logo'  => FLUENT_SUPPORT_PLUGIN_URL . 'assets/images/fluentcrm-logo.svg'
-            ];
+    public function installFluentCRM()
+    {
+        if (!defined('FLUENTCRM')) {
+            if (!current_user_can('install_plugins')) {
+                throw ApiException::invalid(__('Sorry! you do not have permission to install plugin', 'fluent-support'));
+            }
+            if (!$this->installPlugin('fluent-crm', 'fluent-crm.php')) {
+                throw ApiException::invalid(__('Sorry! FluentCRM could not be installed. Please install manually', 'fluent-support'));
+            }
         }
 
         return [
-            'is_installed'   => false,
-            'fluentcrm_logo' => FLUENT_SUPPORT_PLUGIN_URL . 'assets/images/fluentcrm-logo.svg'
+            'is_installed' => true,
+            'message'      => __('FluentCRM plugin has been installed and activated successfully', 'fluent-support')
         ];
-
     }
 
-    public function setupInstallation(Request $request)
-    {
-        $installFluentForm = $request->getSafe('install_fluentform', 'sanitize_text_field', 'no');
-
-        if ($installFluentForm == 'yes' && !defined('FLUENTFORM')) {
-            $this->installFluentForm();
-        }
-
-        $optinEmail = $request->getSafe('optin_email', 'sanitize_email', '');
-        if ($optinEmail && is_email($optinEmail)) {
-            $this->shareEmail($optinEmail);
-        }
-
-        $shareEssential = $request->getSafe('share_essentials', 'sanitize_text_field', 'no');
-        if ($shareEssential == 'yes') {
-            Helper::updateOption('_share_essential', $shareEssential);
-        }
-
-        return $this->sendSuccess([
-            'message' => __('Installation has been completed', 'fluent-support')
-        ]);
-
-    }
-
+    /**
+     * Saves the reCAPTCHA keys. The first save needs a passing check with
+     * them (captchaResponse); 'clear-reCaptcha-settings' deletes them.
+     */
     public function saveReCaptchaSettings(Request $request)
     {
         $data = $request->get('reCaptcha');
 
-        if (is_string($data) && 'clear-reCaptcha-settings' === sanitize_text_field($data)) {
-            if (Meta::where('object_type', '_fs_recaptcha_settings')->delete()) {
-                return $this->sendSuccess([
-                    'message' => __('Your reCAPTCHA settings deleted successfully.', 'fluent-support'),
-                ]);
+        if ($data === 'clear-reCaptcha-settings') {
+            if (!Meta::where('object_type', '_fs_recaptcha_settings')->delete()) {
+                throw ApiException::invalid(__('Unable to delete reCAPTCHA settings, try again', 'fluent-support'));
             }
-
-            return $this->sendError([
-                'message' => __('Unable to delete reCAPTCHA settings, try again', 'fluent-support'),
-            ]);
+            return ['message' => __('Your reCAPTCHA settings deleted successfully.', 'fluent-support')];
         }
 
         if (!is_array($data)) {
-            return $this->sendError([
-                'message' => __('Invalid reCAPTCHA data.', 'fluent-support'),
-            ]);
+            throw ApiException::invalid(__('Invalid reCAPTCHA data.', 'fluent-support'));
         }
 
-        $reCaptchaData = [
+        $settings = [
             'reCaptcha_version'       => sanitize_text_field($data['reCaptchaVersion'] ?? ''),
             'siteKey'                 => sanitize_text_field($data['siteKey'] ?? ''),
             'secretKey'               => sanitize_text_field($data['secretKey'] ?? ''),
@@ -319,388 +287,94 @@ class SettingsController extends Controller
             'is_enabled'              => sanitize_text_field($data['reCaptchaEnabled'] ?? 'no'),
         ];
 
-        $previousValue = Meta::where('object_type', '_fs_recaptcha_settings')->first();
+        $exists = Meta::where('object_type', '_fs_recaptcha_settings')->exists();
+        $token = sanitize_text_field($data['captchaResponse'] ?? '');
 
-        if ($previousValue === $reCaptchaData) {
-            return $this->sendError([
-                'message' => __('Your recaptcha details are already saved.', 'fluent-support'),
-            ]);
+        if ($token && !ReCaptchaHandler::validateRecaptcha($token, $settings['secretKey'], $settings['reCaptcha_version'])) {
+            throw ApiException::invalid(__('Your reCAPTCHA settings are not valid.', 'fluent-support'));
+        }
+        if (!$token && !$exists) {
+            throw ApiException::invalid(__('Please verify reCAPTCHA before saving.', 'fluent-support'));
         }
 
-        $captchaResponse = sanitize_text_field($data['captchaResponse'] ?? '');
-
-        if ($captchaResponse) {
-            $verifyReCaptcha = ReCaptchaHandler::validateRecaptcha($captchaResponse, $reCaptchaData['secretKey'], $reCaptchaData['reCaptcha_version']);
-
-            if (!$verifyReCaptcha) {
-                return $this->sendError([
-                    'message' => __('Your reCAPTCHA settings are not valid.', 'fluent-support'),
-                ]);
-            }
-        } elseif (!$previousValue) {
-            return $this->sendError([
-                'message' => __('Please verify reCAPTCHA before saving.', 'fluent-support'),
-            ]);
+        if ($exists) {
+            Meta::where('object_type', '_fs_recaptcha_settings')->update(['value' => maybe_serialize($settings)]);
+            return ['message' => __('Your reCAPTCHA settings updated successfully.', 'fluent-support')];
         }
 
-        if ($previousValue) {
-            Meta::where('object_type', '_fs_recaptcha_settings')->update([
-                'value' => maybe_serialize($reCaptchaData)
-            ]);
-            return $this->sendSuccess([
-                'message' => __('Your reCAPTCHA settings updated successfully.', 'fluent-support'),
-            ]);
-        } else {
-            Meta::insert([
-                'object_type' => '_fs_recaptcha_settings',
-                'key'         => '_fs_recaptcha_data',
-                'value'       => maybe_serialize($reCaptchaData)
-            ]);
-        }
+        Meta::insert(['object_type' => '_fs_recaptcha_settings', 'key' => '_fs_recaptcha_data', 'value' => maybe_serialize($settings)]);
 
-        return $this->sendSuccess([
-            'message' => __('Your reCAPTCHA settings added successfully.', 'fluent-support'),
-        ]);
-    }
-
-    public function saveAIProviderSettings(Request $request)
-    {
-        $allowedProviders = AIProviderFactory::getAllowedProviders();
-        $provider         = $request->getSafe('provider', 'sanitize_text_field', 'openai');
-
-        if (!in_array($provider, $allowedProviders, true)) {
-            return $this->sendError([
-                'message' => __('Invalid AI provider selected.', 'fluent-support'),
-            ]);
-        }
-
-        $enabled = $request->getSafe('enabled', 'sanitize_text_field', 'yes');
-        $apiKey  = $request->getSafe('api_key', 'sanitize_text_field', '');
-        $model   = $request->getSafe('model', 'sanitize_text_field', '');
-
-        if (empty($apiKey) || strpos($apiKey, '****') === 0) {
-            $existing = Helper::getAIProviderSettings();
-            if (($existing['provider'] ?? '') === $provider) {
-                $apiKey = $existing['api_key'] ?? '';
-            } else {
-                $apiKey = '';
-            }
-        }
-
-        $data = [
-            'enabled'  => $enabled,
-            'provider' => $provider,
-            'api_key'  => $apiKey,
-            'model'    => $model,
-        ];
-
-        try {
-            Helper::saveAIProviderSettings($data);
-            AIProviderFactory::clearCache();
-            AIActivityLogsMigrator::migrate();
-
-            return $this->sendSuccess([
-                'message' => __('AI settings have been successfully saved.', 'fluent-support'),
-            ]);
-        } catch (\Exception $e) {
-            return $this->sendError([
-                'message' => sprintf(
-                    __('An error occurred while saving the settings: %s', 'fluent-support'),
-                    Helper::getSafeErrorMessage($e)
-                ),
-            ]);
-        }
-    }
-
-    public function disconnectAIProvider()
-    {
-        Meta::where('object_type', '_fs_ai_provider_settings')->delete();
-        Meta::where([
-            'object_type' => '_fs_openai_settings',
-            'key'         => '_fs_openai_data',
-        ])->delete();
-
-        AIProviderFactory::clearCache();
-
-        return $this->sendSuccess([
-            'message' => __('AI provider settings have been successfully disconnected.', 'fluent-support'),
-        ]);
-    }
-
-    public function getAIProviderSettings()
-    {
-        $settings = Helper::getAIProviderSettings();
-
-        $provider     = $settings['provider'] ?? 'openai';
-        $apiKey       = $settings['api_key'] ?? '';
-        $model        = $settings['model'] ?? '';
-        $defaultEnabled = !empty($apiKey) ? 'yes' : 'no';
-        $enabled        = $settings['enabled'] ?? $defaultEnabled;
-
-        $availableModels = [];
-        foreach (['openai', 'gemini', 'anthropic'] as $p) {
-            $instance = AIProviderFactory::make($p, '', '');
-            if (!is_wp_error($instance)) {
-                $availableModels[$p] = $instance->getModelOptions();
-            }
-        }
-
-        if (empty($model)) {
-            $model = 'default';
-        }
-
-        return $this->sendSuccess([
-            'enabled'          => $enabled,
-            'provider'         => $provider,
-            'api_key'          => !empty($apiKey) ? '****' . substr($apiKey, -4) : '',
-            'model'            => $model,
-            'available_models' => $availableModels,
-        ]);
+        return ['message' => __('Your reCAPTCHA settings added successfully.', 'fluent-support')];
     }
 
     public function getReCaptchaSettings()
     {
-        $reCaptchaSettingsData = Meta::where('object_type', '_fs_recaptcha_settings')->first();
-        if ($reCaptchaSettingsData) {
-            $settings = Helper::safeUnserialize($reCaptchaSettingsData->value);
-            return $this->sendSuccess($settings);
-        }
+        $row = Meta::where('object_type', '_fs_recaptcha_settings')->first();
 
-        return [];
-    }
-
-    private function shareEmail($optinEmail)
-    {
-        $user = get_user_by('ID', get_current_user_id());
-        $data = [
-            'answers'    => [
-                'website'        => site_url(),
-                'email'          => $optinEmail,
-                'first_name'     => $user->first_name,
-                'last_name'      => $user->last_name,
-                'name'           => $user->display_name,
-                'has_fluentform' => defined('FLUENTFORM') ? 'yes' : 'no'
-            ],
-            'questions'  => [
-                'website'        => 'website',
-                'first_name'     => 'first_name',
-                'last_name'      => 'last_name',
-                'email'          => 'email',
-                'name'           => 'name',
-                'has_fluentform' => 'has_fluentform'
-            ],
-            'user'       => [
-                'email' => $optinEmail
-            ],
-            'fb_capture' => 1,
-            'form_id'    => 77
-        ];
-
-        $url = add_query_arg($data, 'https://wpmanageninja.com/');
-
-        wp_remote_post($url);
+        return $row ? Helper::safeUnserialize($row->value) : [];
     }
 
     /**
-     * installFluentCRM method will install Fluent CRM plugin
-     * @return array
+     * The AI provider settings. The API key goes back masked to its last 4
+     * characters, never whole.
      */
-    public function installFluentCRM()
+    public function getAIProviderSettings()
     {
+        $settings = Helper::getAIProviderSettings();
+        $apiKey = $settings['api_key'] ?? '';
 
-        if (defined('FLUENTCRM')) {
-            return [
-                'is_installed' => true,
-                'message'      => __('FluentCRM plugin has been installed and activated successfully', 'fluent-support')
-            ];
+        $models = [];
+        foreach (AIProviderFactory::getAllowedProviders() as $provider) {
+            $instance = AIProviderFactory::make($provider, '', '');
+            if (!is_wp_error($instance)) {
+                $models[$provider] = $instance->getModelOptions();
+            }
         }
 
-        if (!current_user_can('install_plugins')) {
-            return $this->sendError([
-                'message' => __('Sorry! you do not have permission to install plugin', 'fluent-support')
-            ]);
-        }
-
-        $plugin_id = 'fluent-crm';
-        $plugin = [
-            'name'      => 'Fluent CRM',
-            'repo-slug' => 'fluent-crm',
-            'file'      => 'fluent-crm.php',
+        return [
+            'enabled'          => $settings['enabled'] ?? ($apiKey ? 'yes' : 'no'),
+            'provider'         => $settings['provider'] ?? 'openai',
+            'api_key'          => $apiKey ? '****' . substr($apiKey, -4) : '',
+            'model'            => ($settings['model'] ?? '') ?: 'default',
+            'available_models' => $models,
         ];
-
-        $this->backgroundInstaller($plugin, $plugin_id);
-
-        if (defined('FLUENTCRM')) {
-            return [
-                'is_installed' => true,
-                'message'      => __('FluentCRM plugin has been installed and activated successfully', 'fluent-support')
-            ];
-        } else {
-            return $this->sendError([
-                'message' => __('Sorry! FluentCRM could not be installed. Please install manually', 'fluent-support')
-            ]);
-        }
     }
 
-    public function installFluentForm()
+    /**
+     * Saves the provider, model and key. An empty or masked key keeps the
+     * saved key for the same provider (never for another one).
+     */
+    public function saveAIProviderSettings(Request $request)
     {
-
-        if (defined('FLUENTFORM')) {
-            return [
-                'is_installed' => true,
-                'message'      => __('Fluent Forms plugin has been installed and activated successfully', 'fluent-support')
-            ];
+        $provider = $request->getSafe('provider', 'sanitize_text_field', 'openai');
+        if (!in_array($provider, AIProviderFactory::getAllowedProviders(), true)) {
+            throw ApiException::invalid(__('Invalid AI provider selected.', 'fluent-support'));
         }
 
-        if (!current_user_can('install_plugins')) {
-            return $this->sendError([
-                'message' => __('Sorry! you do not have permission to install plugin', 'fluent-support')
-            ]);
+        $apiKey = $request->getSafe('api_key', 'sanitize_text_field', '');
+        if (!$apiKey || strpos($apiKey, '****') === 0) {
+            $existing = Helper::getAIProviderSettings();
+            $apiKey = ($existing['provider'] ?? '') === $provider ? ($existing['api_key'] ?? '') : '';
         }
 
-        $plugin_id = 'fluentform';
-        $plugin = [
-            'name'      => 'Fluent Forms',
-            'repo-slug' => 'fluentform',
-            'file'      => 'fluentform.php',
-        ];
-
-        $this->backgroundInstaller($plugin, $plugin_id);
-
-        if (defined('FLUENTFORM')) {
-            return [
-                'is_installed' => true,
-                'message'      => __('Fluent Forms plugin has been installed and activated successfully', 'fluent-support')
-            ];
-        } else {
-            return [
-                'is_installed' => false,
-                'message'      => __('Fluent Forms could not be installed', 'fluent-support')
-            ];
+        $enabled = $request->getSafe('enabled', 'sanitize_text_field', 'yes');
+        if ($enabled !== 'no' && !$apiKey) {
+            throw ApiException::invalid(__('Please enter your API key.', 'fluent-support'));
         }
+
+        Helper::saveAIProviderSettings([
+            'enabled'  => $enabled,
+            'provider' => $provider,
+            'api_key'  => $apiKey,
+            'model'    => $request->getSafe('model', 'sanitize_text_field', ''),
+        ]);
+        AIProviderFactory::clearCache();
+        AIActivityLogsMigrator::migrate();
+
+        return ['message' => __('AI settings have been successfully saved.', 'fluent-support')];
     }
 
-    private function backgroundInstaller($plugin_to_install, $plugin_id)
-    {
-        if (!empty($plugin_to_install['repo-slug'])) {
-            require_once ABSPATH . 'wp-admin/includes/file.php';
-            require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
-            require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
-            require_once ABSPATH . 'wp-admin/includes/plugin.php';
-
-            WP_Filesystem();
-
-            $skin = new \Automatic_Upgrader_Skin();
-            $upgrader = new \WP_Upgrader($skin);
-            $installed_plugins = array_reduce(array_keys(\get_plugins()), array($this, 'associate_plugin_file'), array());
-            $plugin_slug = $plugin_to_install['repo-slug'];
-            $plugin_file = isset($plugin_to_install['file']) ? $plugin_to_install['file'] : $plugin_slug . '.php';
-            $installed = false;
-            $activate = false;
-
-            // See if the plugin is installed already.
-            if (isset($installed_plugins[$plugin_file])) {
-                $installed = true;
-                $activate = !is_plugin_active($installed_plugins[$plugin_file]);
-            }
-
-            // Install this thing!
-            if (!$installed) {
-                // Suppress feedback.
-                ob_start();
-
-                try {
-                    $plugin_information = plugins_api(
-                        'plugin_information',
-                        array(
-                            'slug'   => $plugin_slug,
-                            'fields' => array(
-                                'short_description' => false,
-                                'sections'          => false,
-                                'requires'          => false,
-                                'rating'            => false,
-                                'ratings'           => false,
-                                'downloaded'        => false,
-                                'last_updated'      => false,
-                                'added'             => false,
-                                'tags'              => false,
-                                'homepage'          => false,
-                                'donate_link'       => false,
-                                'author_profile'    => false,
-                                'author'            => false,
-                            ),
-                        )
-                    );
-
-                    if (is_wp_error($plugin_information)) {
-                        throw new \Exception($plugin_information->get_error_message());
-                    }
-
-                    $package = $plugin_information->download_link;
-                    $download = $upgrader->download_package($package);
-
-                    if (is_wp_error($download)) {
-                        throw new \Exception($download->get_error_message());
-                    }
-
-                    $working_dir = $upgrader->unpack_package($download, true);
-
-                    if (is_wp_error($working_dir)) {
-                        throw new \Exception($working_dir->get_error_message());
-                    }
-
-                    $result = $upgrader->install_package(
-                        array(
-                            'source'                      => $working_dir,
-                            'destination'                 => WP_PLUGIN_DIR,
-                            'clear_destination'           => false,
-                            'abort_if_destination_exists' => false,
-                            'clear_working'               => true,
-                            'hook_extra'                  => array(
-                                'type'   => 'plugin',
-                                'action' => 'install',
-                            ),
-                        )
-                    );
-
-                    if (is_wp_error($result)) {
-                        throw new \Exception($result->get_error_message());
-                    }
-
-                    $activate = true;
-
-                } catch (\Exception $e) {
-                }
-
-                // Discard feedback.
-                ob_end_clean();
-            }
-
-            wp_clean_plugins_cache();
-
-            // Activate this thing.
-            if ($activate) {
-                try {
-                    $result = activate_plugin($installed ? $installed_plugins[$plugin_file] : $plugin_slug . '/' . $plugin_file);
-
-                    if (is_wp_error($result)) {
-                        throw new \Exception($result->get_error_message());
-                    }
-                } catch (\Exception $e) {
-                }
-            }
-        }
-    }
-
-    private function associate_plugin_file($plugins, $key)
-    {
-        $path = explode('/', $key);
-        $filename = end($path);
-        $plugins[$filename] = $key;
-        return $plugins;
-    }
-
-    public function getRemoteUploadSettings(Request $request)
+    public function getRemoteUploadSettings()
     {
         return [
             'drivers'        => StorageManager::getDriversInfo(),
@@ -710,24 +384,21 @@ class SettingsController extends Controller
         ];
     }
 
+    /**
+     * Switches the upload driver: local, or a connected remote storage.
+     */
     public function updateRemoteUploadDriver(Request $request)
     {
         $driver = $request->getSafe('driver', 'sanitize_text_field');
-
         if (!StorageManager::isValidDriverKey($driver)) {
-            return $this->sendError([
-                'message' => __('Invalid storage driver.', 'fluent-support')
-            ]);
+            throw ApiException::invalid(__('Invalid storage driver.', 'fluent-support'));
         }
 
         $info = Arr::get(StorageManager::getDriversInfo(), $driver, []);
         $registered = StorageManager::getDriver($driver);
         $configured = $registered ? $registered->isConfigured() : !empty($info['is_configured']);
-
         if ($driver !== 'local' && (!$configured || !empty($info['require_pro']))) {
-            return $this->sendError([
-                'message' => __('Please connect this storage first.', 'fluent-support')
-            ]);
+            throw ApiException::invalid(__('Please connect this storage first.', 'fluent-support'));
         }
 
         Helper::updateOption('file_upload_driver', $driver);
@@ -739,14 +410,14 @@ class SettingsController extends Controller
         ];
     }
 
+    /**
+     * Queues the files that failed to reach remote storage again.
+     */
     public function retryRemoteUploads(Request $request)
     {
         $driver = $request->getSafe('driver', 'sanitize_text_field');
-
-        if (!StorageManager::isValidDriverKey($driver) || $driver === 'local') {
-            return $this->sendError([
-                'message' => __('Invalid storage driver.', 'fluent-support')
-            ]);
+        if ($driver === 'local' || !StorageManager::isValidDriverKey($driver)) {
+            throw ApiException::invalid(__('Invalid storage driver.', 'fluent-support'));
         }
 
         $count = StorageManager::retryFailed($driver);
@@ -771,15 +442,9 @@ class SettingsController extends Controller
         ];
     }
 
-    /**
-     * getIntegrationLogs method will return the integration logs
-     * @return array
-     */
     public function integrationStatuses()
     {
-        return [
-            'connections'  => Helper::getIntegrationStatuses()
-        ];
+        return ['connections' => Helper::getIntegrationStatuses()];
     }
 
     public function getSettingsMenu()
@@ -787,169 +452,37 @@ class SettingsController extends Controller
         return Helper::getGlobalSettingsMenu();
     }
 
-    public function getFluentBotSettings()
+    /**
+     * Installs (when missing) and activates a wordpress.org plugin.
+     *
+     * @return bool whether the plugin is active afterwards
+     */
+    private function installPlugin($slug, $file)
     {
-        $meta = Meta::where([
-            'object_type' => 'fluent_bot_settings',
-            'object_id'   => 1,
-            'key'         => '_fs_fluent_bot_config'
-        ])->orderByDesc('id')->first();
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+        require_once ABSPATH . 'wp-admin/includes/plugin.php';
+        require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
+        require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
 
-        $settings = $meta ? Helper::safeUnserialize($meta->value) : [];
-
-        if (!is_array($settings)) {
-            $settings = [];
-        }
-
-        // Write-only secret: never return the raw team API key to the browser
-        // (it authenticates the FluentBot API and would leak to logs/extensions/
-        // XSS). Expose only whether a key is stored so the form can show a
-        // "saved" hint; the input stays blank and only overwrites on a new key.
-        $hasApiKey = !empty($settings['generalApiKey']);
-        unset($settings['generalApiKey']);
-
-        // Per-mapping apiKey is unused (the key is team-wide).
-        if (!empty($settings['productMappings']) && is_array($settings['productMappings'])) {
-            $settings['productMappings'] = array_map(function ($mapping) {
-                if (!is_array($mapping)) {
-                    return $mapping;
-                }
-                unset($mapping['apiKey']);
-                return $mapping;
-            }, $settings['productMappings']);
-        }
-
-        $productItems = Product::orderedByTitle()->get()->map(function ($product) {
-            return [
-                'id'    => $product->id,
-                'title' => $product->title
-            ];
-        })->values()->all();
-
-        // Default generalBotEnabled to true for backward compatibility with configs saved
-        // before this flag existed — existing installs expect general bot to work on GET.
-        $defaults = [
-            'generalBotId'      => '',
-            'generalApiKey'     => '',
-            'generalBotEnabled' => true,
-            'isEnabled'         => false,
-            'productMappings'   => [],
-            'products'          => $productItems,
-        ];
-
-        return array_merge($defaults, $settings, [
-            'products'  => $productItems,
-            'hasApiKey' => $hasApiKey,
-        ]);
-    }
-
-    public function saveFluentBotSettings(Request $request)
-    {
-        $where = [
-            'object_type' => 'fluent_bot_settings',
-            'object_id'   => 1,
-            'key'         => '_fs_fluent_bot_config'
-        ];
-
-        $existing = Meta::where($where)->orderByDesc('id')->first();
-        $existingConfig = $existing ? Helper::safeUnserialize($existing->value) : [];
-        if (!is_array($existingConfig)) {
-            $existingConfig = [];
-        }
-
-        // Write-only key: a blank submission means "keep the stored key" (the form
-        // never round-trips the secret), so only overwrite when a new key is sent.
-        $submittedApiKey = trim($request->getSafe('generalApiKey', 'sanitize_text_field'));
-        $apiKey = $submittedApiKey !== '' ? $submittedApiKey : ($existingConfig['generalApiKey'] ?? '');
-
-        $data = [
-            'generalBotId'      => $request->getSafe('generalBotId', 'sanitize_text_field'),
-            'generalApiKey'     => $apiKey,
-            'generalBotEnabled' => filter_var($request->get('generalBotEnabled', true), FILTER_VALIDATE_BOOLEAN),
-            'isEnabled'         => $request->getSafe('isEnabled', 'rest_sanitize_boolean'),
-            'productMappings'  => []
-        ];
-
-        $productMappings = (array) $request->get('productMappings', []);
-        $seenProductIds = [];
-
-        foreach ($productMappings as $mapping) {
-            if (!is_array($mapping)) {
-                continue;
+        // Already installed, maybe in another folder.
+        $pluginFile = current(array_filter(array_keys(get_plugins()), fn($path) => basename($path) === $file));
+        if (!$pluginFile) {
+            $pluginFile = $slug . '/' . $file;
+            $info = plugins_api('plugin_information', ['slug' => $slug, 'fields' => ['sections' => false]]);
+            if (is_wp_error($info)) {
+                return false;
             }
 
-            $productId = intval($mapping['productId'] ?? 0);
-            $botId = trim(sanitize_text_field($mapping['botId'] ?? ''));
-
-            // Drop invalid rows: empty botId would override the general bot with nothing
-            // at resolution time (resolveApiCredentials), producing runtime failures.
-            if ($productId < 1 || $botId === '') {
-                continue;
+            WP_Filesystem();
+            ob_start();
+            $installed = (new \Plugin_Upgrader(new \Automatic_Upgrader_Skin()))->install($info->download_link);
+            ob_end_clean();
+            wp_clean_plugins_cache();
+            if (!$installed || is_wp_error($installed)) {
+                return false;
             }
-
-            // Dedupe by productId — first valid mapping wins.
-            if (isset($seenProductIds[$productId])) {
-                continue;
-            }
-            $seenProductIds[$productId] = true;
-
-            $data['productMappings'][] = [
-                'productId'    => $productId,
-                'productTitle' => sanitize_text_field($mapping['productTitle'] ?? ''),
-                'botId'        => $botId,
-            ];
         }
 
-        $serialized = maybe_serialize($data);
-
-        if ($existing) {
-            // Update the latest row; do not prune siblings — concurrent first-writes could
-            // race and delete each other's inserts, leaving zero rows (data loss).
-            // Reads use orderByDesc('id')->first() so duplicates are harmless at read time.
-            $existing->update(['value' => $serialized]);
-        } else {
-            Meta::create(array_merge($where, ['value' => $serialized]));
-            AIActivityLogsMigrator::migrate();
-        }
-
-        // Write-only: never echo the raw key back to the browser.
-        $responseData = $data;
-        unset($responseData['generalApiKey']);
-        $responseData['hasApiKey'] = $apiKey !== '';
-
-        return [
-            'success' => true,
-            'message' => __('Settings saved.', 'fluent-support'),
-            'data'    => $responseData
-        ];
+        return is_plugin_active($pluginFile) || !is_wp_error(activate_plugin($pluginFile));
     }
-
-    public function getFluentBotPresets()
-    {
-        $service = new \FluentSupport\App\Services\Integrations\FluentBot\FluentBotService();
-        $custom = $service->getCustomPresets();
-
-        if (!empty($custom)) {
-            return ['presets' => $custom];
-        }
-
-        // Return defaults without persisting — saving happens only when the user explicitly posts.
-        $helper = new \FluentSupport\App\Services\Integrations\FluentBot\FluentBotHelper();
-        return ['presets' => $helper->getPresetPrompts('createResponse')];
-    }
-
-    public function saveFluentBotPresets(Request $request)
-    {
-        $presets = (array) $request->get('presets', []);
-
-        $service = new \FluentSupport\App\Services\Integrations\FluentBot\FluentBotService();
-        $saved = $service->saveCustomPresets($presets);
-
-        return [
-            'success' => true,
-            'message' => __('Prompt options saved successfully', 'fluent-support'),
-            'presets' => $saved
-        ];
-    }
-
 }

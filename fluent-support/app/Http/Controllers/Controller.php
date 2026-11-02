@@ -2,6 +2,7 @@
 
 namespace FluentSupport\App\Http\Controllers;
 
+use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\Framework\Http\Controller as BaseController;
 
@@ -10,7 +11,7 @@ abstract class Controller extends BaseController
     /**
      * Draft-only agents (fst_draft_reply) can't perform mutating actions.
      *
-     * @throws \Exception
+     * @throws ApiException
      */
     protected function ensureCanManageTickets()
     {
@@ -18,8 +19,11 @@ abstract class Controller extends BaseController
             return;
         }
 
-        throw new \Exception(
-            esc_html__('You do not have permission to perform this action.', 'fluent-support')
+        // 422, as every caller's catch already answered; an ApiException keeps
+        // its message when nothing catches it (framework 2.12 hides others).
+        throw new ApiException(
+            esc_html__('You do not have permission to perform this action.', 'fluent-support'),
+            422
         );
     }
 
@@ -27,7 +31,7 @@ abstract class Controller extends BaseController
      * Enforces the agent's ticket visibility level.
      *
      * @param object $ticket
-     * @throws \Exception
+     * @throws ApiException
      */
     protected function ensureCanAccessTicket($ticket)
     {
@@ -35,9 +39,8 @@ abstract class Controller extends BaseController
             return;
         }
 
-        throw new \Exception(
-            esc_html__('Sorry, You do not have permission to this ticket', 'fluent-support'),
-            403
+        throw ApiException::forbidden(
+            esc_html__('Sorry, You do not have permission to this ticket', 'fluent-support')
         );
     }
 }

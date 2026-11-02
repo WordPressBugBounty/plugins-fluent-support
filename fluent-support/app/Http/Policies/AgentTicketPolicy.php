@@ -129,6 +129,15 @@ class AgentTicketPolicy extends Policy
         return PermissionManager::canManageTickets();
     }
 
+    /**
+     * Editing what the customer wrote is for site admins only (removing sensitive
+     * data). The controller checks per-ticket access.
+     */
+    public function updateTicketContent(Request $request)
+    {
+        return current_user_can('manage_options') && PermissionManager::canManageTickets();
+    }
+
     public function addTicketWatchers(Request $request)
     {
         return PermissionManager::canManageTickets();
@@ -139,15 +148,6 @@ class AgentTicketPolicy extends Policy
         return PermissionManager::canManageTickets();
     }
 
-    public function updateEstimatedTime(Request $request)
-    {
-        return PermissionManager::canManageTickets();
-    }
-
-    public function manualCommitTrack(Request $request)
-    {
-        return PermissionManager::canManageTickets();
-    }
 
     public function approveDraftResponse(Request $request)
     {
@@ -161,18 +161,8 @@ class AgentTicketPolicy extends Policy
             || PermissionManager::currentUserCan('fst_draft_reply');
     }
 
-    // FluentBot AI-assist actions.
+    // AI-assist actions (Pro's ai/* routes).
     public function generateResponse(Request $request)
-    {
-        return PermissionManager::canAccessTicketRoutes();
-    }
-
-    public function getRuntimeConfig(Request $request)
-    {
-        return PermissionManager::canAccessTicketRoutes();
-    }
-
-    public function generateStreamResponse(Request $request)
     {
         return PermissionManager::canAccessTicketRoutes();
     }
@@ -187,6 +177,7 @@ class AgentTicketPolicy extends Policy
         return PermissionManager::canAccessTicketRoutes();
     }
 
+    // In-app notifications.
     public function markRead(Request $request)
     {
         return PermissionManager::canAccessTicketRoutes();
@@ -195,61 +186,5 @@ class AgentTicketPolicy extends Policy
     public function markAllRead(Request $request)
     {
         return PermissionManager::canAccessTicketRoutes();
-    }
-
-    public function getChatId(Request $request)
-    {
-        return PermissionManager::canAccessTicketRoutes();
-    }
-
-    public function getChatMessages(Request $request)
-    {
-        return PermissionManager::canAccessTicketRoutes();
-    }
-
-    public function getContextSelection(Request $request)
-    {
-        return PermissionManager::canAccessTicketRoutes();
-    }
-
-    public function getConversations(Request $request)
-    {
-        return PermissionManager::canAccessTicketRoutes();
-    }
-
-    public function saveChatId(Request $request)
-    {
-        return PermissionManager::canManageTickets()
-            || PermissionManager::currentUserCan('fst_draft_reply');
-    }
-
-    public function deleteChatId(Request $request)
-    {
-        return PermissionManager::canManageTickets()
-            || PermissionManager::currentUserCan('fst_draft_reply');
-    }
-
-    public function saveContextSelection(Request $request)
-    {
-        return PermissionManager::canManageTickets()
-            || PermissionManager::currentUserCan('fst_draft_reply');
-    }
-
-    public function switchConversation(Request $request)
-    {
-        return PermissionManager::canManageTickets()
-            || PermissionManager::currentUserCan('fst_draft_reply');
-    }
-
-    public function createFeedback(Request $request)
-    {
-        return PermissionManager::canManageTickets()
-            || PermissionManager::currentUserCan('fst_draft_reply');
-    }
-
-    public function deleteFeedback(Request $request)
-    {
-        return PermissionManager::canManageTickets()
-            || PermissionManager::currentUserCan('fst_draft_reply');
     }
 }

@@ -2,6 +2,7 @@
 
 namespace FluentSupport\App\Services\Integrations\FluentBooking;
 
+use FluentSupport\App\Services\Tickets\ResponseService;
 use FluentSupport\App\Models\Conversation;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Services\Helper;
@@ -274,13 +275,9 @@ class FluentBookingService
             $content .= '<br><a href="' . esc_url($adminUrl) . '" target="_blank" rel="noopener">' . esc_html__('View booking', 'fluent-support') . '</a>';
         }
 
-        Conversation::create([
-            'ticket_id'         => $ticket->id,
-            'person_id'         => $personId,
-            'message_id'        => 'fluent_booking_scheduled_' . (int) $booking->id,
-            'conversation_type' => 'internal_info',
-            'source'            => 'fluent_booking',
-            'content'           => wp_kses_post($content)
+        ResponseService::addActivity($ticket, $personId, wp_kses_post($content), [
+            'message_id' => 'fluent_booking_scheduled_' . (int) $booking->id,
+            'source'     => 'fluent_booking',
         ]);
     }
 

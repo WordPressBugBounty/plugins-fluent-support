@@ -2,17 +2,14 @@
 
 namespace FluentSupport\App\Hooks\Handlers;
 
-use FluentSupport\App\Models\Activity;
-use FluentSupport\App\Models\AIActivityLogs;
 use FluentSupport\App\Models\Attachment;
 use FluentSupport\App\Models\Meta;
 use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Includes\FileSystem;
 use FluentSupport\App\Services\Integrations\Maintenance;
+use FluentSupport\App\Modules\SystemTools\DataCleanup;
 use FluentSupport\App\Services\Storage\StorageManager;
-use FluentSupport\Database\Migrations\NotificationsMigrator;
-use FluentSupport\Database\Migrations\NotificationUsersMigrator;
 
 class CleanupHandler
 {
@@ -67,44 +64,12 @@ class CleanupHandler
             $settings['delete_days'] = 14;
         }
 
-        $oldDateTime = gmdate('Y-m-d H:i:s', current_time('timestamp') - ($settings['delete_days'] * 86400));
-
-        $this->deleteInBatches(function () use ($oldDateTime) {
-            return Activity::where('created_at', '<', $oldDateTime);
-        });
-    }
-
-    /**
-     * Delete the rows $query() matches a batch at a time, so a large backlog
-     * (say, after shortening the retention) never locks the table in one
-     * statement. Stops when the time budget is spent; the next run continues.
-     *
-     * @param callable $query Returns a fresh model query for the rows to delete.
-     * @param int $batchSize
-     * @param int $timeBudget Seconds.
-     * @return int Rows deleted.
-     */
-    public function deleteInBatches(callable $query, $batchSize = 1000, $timeBudget = 20)
-    {
-        $started = time();
-        $deleted = 0;
-
-        do {
-            $ids = $query()->orderBy('id', 'ASC')->limit($batchSize)->pluck('id')->all();
-            if (!$ids) {
-                break;
-            }
-
-            $deleted += $query()->whereIn('id', $ids)->delete();
-        } while (count($ids) === $batchSize && (time() - $started) < $timeBudget);
-
-        return $deleted;
+        $this->deleteLogsOlderThan('activity_logs', $settings['delete_days']);
     }
 
     protected function cleanAIActivityLogs()
     {
-        if ((!defined('FLUENT_SUPPORT_PRO_DIR_FILE') || !Helper::openAIIntegrationStatus())
-            && !Helper::fluentBotIntegrationStatus()) {
+        if (!defined('FLUENT_SUPPORT_PRO_DIR_FILE') || !Helper::openAIIntegrationStatus()) {
             return;
         }
 
@@ -116,42 +81,29 @@ class CleanupHandler
             $defaultDays = (int)$settings['delete_days'];
         }
 
-        $oldDateTime = gmdate('Y-m-d H:i:s', current_time('timestamp') - ($defaultDays * 86400));
-
-        $this->deleteInBatches(function () use ($oldDateTime) {
-            return AIActivityLogs::where('created_at', '<', $oldDateTime);
-        });
+        $this->deleteLogsOlderThan('ai_activity_logs', $defaultDays);
     }
 
     protected function cleanInternalNotifications()
     {
-        global $wpdb;
+        $this->deleteLogsOlderThan('internal_notifications', 15);
+    }
 
-        $notificationsTable = $wpdb->prefix . NotificationsMigrator::$tableName;
-        $notificationUsersTable = $wpdb->prefix . NotificationUsersMigrator::$tableName;
+    /**
+     * DataCleanup deletes one chunk per call; the cron keeps going until the type is clean
+     * or the 20s budget is spent (the next run continues).
+     *
+     * @param string $type
+     * @param int    $days
+     */
+    protected function deleteLogsOlderThan($type, $days)
+    {
+        $cleanup = new DataCleanup();
 
-        if ($wpdb->get_var($wpdb->prepare("SHOW TABLES LIKE %s", $notificationsTable)) !== $notificationsTable
-            || $wpdb->get_var($wpdb->prepare("SHOW TABLES LIKE %s", $notificationUsersTable)) !== $notificationUsersTable) {
-            return;
-        }
-
-        $oldDateTime = gmdate('Y-m-d H:i:s', current_time('timestamp') - (15 * 86400));
-
-        // A batch of old notifications at a time, recipients first.
         $started = time();
         do {
-            $ids = array_map('intval', $wpdb->get_col($wpdb->prepare(
-                "SELECT id FROM {$notificationsTable} WHERE created_at < %s ORDER BY id ASC LIMIT 1000",
-                $oldDateTime
-            )));
-            if (!$ids) {
-                break;
-            }
-
-            $idList = implode(',', $ids);
-            $wpdb->query("DELETE FROM {$notificationUsersTable} WHERE notification_id IN ({$idList})"); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- integer ids
-            $wpdb->query("DELETE FROM {$notificationsTable} WHERE id IN ({$idList})"); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- integer ids
-        } while (count($ids) === 1000 && (time() - $started) < 20);
+            $result = $cleanup->deleteOlderThan([$type], $days);
+        } while ($result['has_more'] && (time() - $started) < 20);
     }
 
     public function maybeDeleteAttachmentsOnClose($ticket)

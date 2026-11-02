@@ -226,14 +226,14 @@ class CustomerTools
             return MCPHelper::error('invalid_param', __('first_name cannot be empty', 'fluent-support'), ['fields' => ['first_name']]);
         }
 
-        // updateCustomer() needs the email and first name, as the admin form always sends both.
+        // CustomerService::update() needs the email and first name, as the admin form always sends both.
         $data = array_merge([
             'email'      => (string) $customer->email,
             'first_name' => (string) $customer->first_name,
         ], $changes);
 
         try {
-            $updated = $customer->updateCustomer($customer->id, $data);
+            $updated = \FluentSupport\App\Modules\Customers\CustomerService::update($customer, $data);
         } catch (\Exception $e) {
             return MCPHelper::error('failed', __('Failed to update the customer', 'fluent-support'), ['retryable' => true]);
         }

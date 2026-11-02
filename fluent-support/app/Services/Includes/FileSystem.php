@@ -83,7 +83,9 @@ class FileSystem
             }
 
             $extraData = Arr::only($filesArray, ['name', 'size']);
+            add_filter('upload_mimes', [self::class, 'allowTicketMimes']);
             $uploadsData = \wp_handle_upload($filesArray, $uploadOverrides);
+            remove_filter('upload_mimes', [self::class, 'allowTicketMimes']);
             $uploadedFiles[] = array_merge($extraData, $uploadsData);
         }
 
@@ -106,9 +108,45 @@ class FileSystem
     public function _putAsContent($fileName, $fileContent)
     {
         add_filter('upload_dir', [$this, '_setCustomUploadDir']);
+        add_filter('upload_mimes', [self::class, 'allowTicketMimes']);
         $item = wp_upload_bits($fileName, null, $fileContent);
+        remove_filter('upload_mimes', [self::class, 'allowTicketMimes']);
         remove_filter('upload_dir', [$this, '_setCustomUploadDir']);
         return $item;
+    }
+
+    /**
+     * upload_mimes callback, added only around the plugin's own writes so the rest of
+     * the site (Media Library, other plugins) keeps core's list. Core has no JSON or
+     * Markdown entry. Markdown maps to text/plain because wp_check_filetype_and_ext()
+     * reads a Markdown file's real type as text/plain and refuses any other mapping.
+     * Whether a ticket accepts the file is still decided by the accepted file types setting.
+     *
+     * @param array $mimes
+     * @return array
+     */
+    public static function allowTicketMimes($mimes)
+    {
+        if (!isset($mimes['json'])) {
+            $mimes['json'] = 'application/json';
+        }
+
+        if (!isset($mimes['md|markdown'])) {
+            $mimes['md|markdown'] = 'text/plain';
+        }
+
+        return $mimes;
+    }
+
+    /**
+     * The types the plugin's own writes accept for the current user: WordPress's
+     * list plus allowTicketMimes(). For checks made before or after a write.
+     *
+     * @return array
+     */
+    public static function ticketMimeTypes()
+    {
+        return self::allowTicketMimes(get_allowed_mime_types());
     }
 
     /**

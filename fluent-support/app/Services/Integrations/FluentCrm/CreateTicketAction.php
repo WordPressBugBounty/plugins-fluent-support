@@ -2,13 +2,14 @@
 
 namespace FluentSupport\App\Services\Integrations\FluentCrm;
 
+use FluentSupport\App\Modules\Customers\CustomerService;
 use FluentCrm\App\Services\Funnel\BaseAction;
 use FluentCrm\App\Services\Funnel\FunnelHelper;
 use FluentSupport\App\Models\Agent;
 use FluentSupport\App\Models\Customer;
 use FluentSupport\App\Models\MailBox;
-use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Services\Helper;
+use FluentSupport\App\Services\Tickets\TicketService;
 use FluentSupport\Framework\Support\Arr;
 
 class CreateTicketAction extends BaseAction
@@ -153,13 +154,10 @@ class CreateTicketAction extends BaseAction
         $customerData['status'] = 'active';
         $customerData = array_filter($customerData);
 
-        $customer = Customer::maybeCreateCustomer($customerData);
+        $customer = CustomerService::findOrCreate($customerData);
 
         $ticketData['customer_id'] = $customer->id;
-        $ticketData = apply_filters('fluent_support/create_ticket_data', $ticketData, $customer);
-        do_action('fluent_support/before_ticket_create', $ticketData, $customer);
-        $ticket = Ticket::create($ticketData);
-        do_action('fluent_support/ticket_created', $ticket, $customer);
+        (new TicketService())->storeCustomerTicket($ticketData, $customer);
 
         return true;
     }

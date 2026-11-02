@@ -2,6 +2,7 @@
 
 namespace FluentSupport\App\Modules\MCP\Tools;
 
+use FluentSupport\App\Modules\Reports\Reports;
 use FluentSupport\App\Models\Agent;
 use FluentSupport\App\Models\MailBox;
 use FluentSupport\App\Models\Product;
@@ -574,11 +575,11 @@ class ManagementTools
         }
 
         if ($addTagIds) {
-            $ticket->applyTags($addTagIds);
+            (new TicketService())->addTags($ticket, $addTagIds);
         }
 
         if ($removeTagIds) {
-            $ticket->detachTags($removeTagIds);
+            (new TicketService())->removeTags($ticket, $removeTagIds);
         }
 
         $ticket->load('tags');
@@ -651,200 +652,81 @@ class ManagementTools
         $nowTs   = time();
         $sinceTs = $nowTs - $periodMap[$period] * DAY_IN_SECONDS;
         $since   = wp_date('Y-m-d H:i:s', $sinceTs);
+        $now     = current_time('mysql');
 
-        $scoped = function () {
-            $query = Ticket::query();
+        // The Reports meanings, over the tickets this agent can see (visibility
+        // and mailbox restrictions), as every MCP tool.
+        $tickets = function () {
+            $query = Reports::tickets();
+            // For third-party code hooked here; applyAccessScope() is the real check.
             do_action_ref_array('fluent_support/tickets_query_by_permission_ref', [&$query]);
-            return (new AgentTicketAccess())->applyMailboxRestrictionScope($query);
+            return (new AgentTicketAccess())->applyAccessScope($query);
+        };
+        $created = fn() => $tickets()->where('created_at', '>=', $since);
+        $closed  = fn() => $tickets()->where('status', 'closed')->where('resolved_at', '>=', $since);
+
+        $times = function (array $durations, $nullWhenEmpty = true) {
+            if (!$durations['count'] && $nullWhenEmpty) {
+                return ['count' => 0, 'average' => null, 'median' => null, 'max' => null, 'min' => null];
+            }
+            return ['count' => $durations['count']] + array_map([__CLASS__, 'formatDuration'], array_diff_key($durations, ['count' => 0]));
+        };
+        // Wait so far, measured in site time like waiting_since.
+        $waits = function ($query) use ($times, $now) {
+            $durations = $times(Reports::durations($query, 'TIMESTAMPDIFF(SECOND, waiting_since, ?)', [$now]), false);
+            unset($durations['min']);
+            return $durations;
         };
 
-        $periodTicketsQuery  = $scoped()->where('created_at', '>=', $since);
-        $closedInPeriodQuery = $scoped()->where('resolved_at', '>=', $since);
-
-        // Response times — aggregates in SQL; bounded sample only for median.
-        $rtBase   = $scoped()->where('first_response_time', '>', 0)->where('created_at', '>=', $since);
-        $rtAgg    = (clone $rtBase)->selectRaw('COUNT(*) as cnt, AVG(first_response_time) as avg_val, MAX(first_response_time) as max_val, MIN(first_response_time) as min_val')->first();
-        $rtSample = ($rtAgg && (int) $rtAgg->cnt > 0)
-            ? (clone $rtBase)->orderByDesc('id')->limit(500)->pluck('first_response_time')->toArray()
-            : [];
-
-        // Resolution times — same pattern.
-        $ctBase   = (clone $closedInPeriodQuery)->where('total_close_time', '>', 0);
-        $ctAgg    = (clone $ctBase)->selectRaw('COUNT(*) as cnt, AVG(total_close_time) as avg_val, MAX(total_close_time) as max_val, MIN(total_close_time) as min_val')->first();
-        $ctSample = ($ctAgg && (int) $ctAgg->cnt > 0)
-            ? (clone $ctBase)->orderByDesc('id')->limit(500)->pluck('total_close_time')->toArray()
-            : [];
-
-        // Waiting, split by whose turn it is. waiting_on=agent tickets genuinely need
-        // a reply; waiting_on=customer tickets only reflect how long the customer
-        // has been idle since our last reply. A single blended average over both populations
-        // measures mostly customer silence and hides how many tickets actually need a reply.
-        $waitOnAgentBase    = $scoped()->whereNotIn('status', ['closed'])->whereNotNull('waiting_since')->waitingOnly();
-        $waitOnCustomerBase = $scoped()->whereNotIn('status', ['closed'])->whereNotNull('waiting_since')->where(function ($q) {
-            $q->whereColumn('last_customer_response', '<', 'last_agent_response');
-        });
-        $waitingOnAgent    = self::computeWaitStats($waitOnAgentBase);
-        $waitingOnCustomer = self::computeWaitStats($waitOnCustomerBase);
-
-        $allAgents = Agent::where('person_type', 'agent')
-            ->whereNotNull('first_name')
-            ->where('first_name', '!=', '')
-            ->select(['id', 'first_name', 'last_name'])
-            ->get()
-            ->keyBy('id');
-
-        $agentWorkload = $scoped()->whereNotIn('status', ['closed'])
-            ->whereNotNull('agent_id')
-            ->selectRaw('agent_id, COUNT(*) as ticket_count')
-            ->groupBy('agent_id')
-            ->get()
-            ->keyBy('agent_id');
-
-        $agentClosedInPeriod = $scoped()->where('resolved_at', '>=', $since)
-            ->whereNotNull('agent_id')
-            ->selectRaw('agent_id, COUNT(*) as closed_count')
-            ->groupBy('agent_id')
-            ->get()
-            ->keyBy('agent_id');
-
-        $agentResponseTimes = $scoped()->where('first_response_time', '>', 0)
-            ->where('created_at', '>=', $since)
-            ->whereNotNull('agent_id')
-            ->selectRaw('agent_id, AVG(first_response_time) as avg_response_time')
-            ->groupBy('agent_id')
-            ->get()
-            ->keyBy('agent_id');
-
-        $agentResolutionTimes = $scoped()->where('resolved_at', '>=', $since)
-            ->where('total_close_time', '>', 0)
-            ->whereNotNull('agent_id')
-            ->selectRaw('agent_id, AVG(total_close_time) as avg_close_time')
-            ->groupBy('agent_id')
-            ->get()
-            ->keyBy('agent_id');
-
-        $agentIds = $allAgents->keys()
-            ->merge($agentWorkload->keys())
-            ->merge($agentClosedInPeriod->keys())
-            ->unique();
+        // Per agent: open tickets now, and closed tickets and average times for the period.
+        $byAgent = fn($query, $value) => $query->whereNotNull('agent_id')->selectRaw("agent_id, $value AS value")->groupBy('agent_id')->pluck('value', 'agent_id')->all();
+        $open = $byAgent($tickets()->where('status', '!=', 'closed'), 'COUNT(*)');
+        $closedCounts = $byAgent($closed(), 'COUNT(*)');
+        $firstResponse = $byAgent($created()->where('first_response_time', '>', 0), 'AVG(first_response_time)');
+        $resolution = $byAgent($closed()->where('total_close_time', '>', 0), 'AVG(total_close_time)');
 
         $performance = [];
-        foreach ($agentIds as $agentId) {
-            $agentModel = $allAgents->get($agentId);
-            if (!$agentModel) {
+        $agents = Agent::whereNotNull('first_name')->where('first_name', '!=', '')->select(['id', 'first_name', 'last_name'])->get();
+        foreach ($agents as $row) {
+            if (!empty($params['agent_id']) && (int) $row->id !== (int) $params['agent_id']) {
                 continue;
             }
-
-            $entry = [
-                'agent_id'         => $agentId,
-                'agent_name'       => MCPHelper::personName($agentModel),
-                'open_tickets'     => (int) ($agentWorkload->get($agentId)->ticket_count ?? 0),
-                'closed_in_period' => (int) ($agentClosedInPeriod->get($agentId)->closed_count ?? 0),
+            $performance[] = [
+                'agent_id'           => $row->id,
+                'agent_name'         => MCPHelper::personName($row),
+                'open_tickets'       => (int) ($open[$row->id] ?? 0),
+                'closed_in_period'   => (int) ($closedCounts[$row->id] ?? 0),
+                'avg_first_response' => isset($firstResponse[$row->id]) ? self::formatDuration((float) $firstResponse[$row->id]) : null,
+                'avg_resolution'     => isset($resolution[$row->id]) ? self::formatDuration((float) $resolution[$row->id]) : null,
             ];
-
-            $avgResponse = $agentResponseTimes->get($agentId);
-            $entry['avg_first_response'] = $avgResponse
-                ? self::formatDuration((float) $avgResponse->avg_response_time)
-                : null;
-
-            $avgResolution = $agentResolutionTimes->get($agentId);
-            $entry['avg_resolution'] = $avgResolution
-                ? self::formatDuration((float) $avgResolution->avg_close_time)
-                : null;
-
-            $performance[] = $entry;
         }
-
         usort($performance, fn($a, $b) => $b['open_tickets'] - $a['open_tickets']);
 
-        if (!empty($params['agent_id'])) {
-            $onlyAgent   = (int) $params['agent_id'];
-            $performance = array_values(array_filter($performance, fn($row) => (int) $row['agent_id'] === $onlyAgent));
-        }
-
-        $agentTotal      = count($performance);
-        $truncatedAgents = $agentTotal > self::MAX_AGENTS;
-        if ($truncatedAgents) {
-            $performance = array_slice($performance, 0, self::MAX_AGENTS);
-        }
-
-        $created = (clone $periodTicketsQuery)->count();
-        $closed  = (clone $closedInPeriodQuery)->count();
+        $agentTotal = count($performance);
+        $volume = ['created' => $created()->count(), 'closed' => $closed()->count()];
 
         return MCPHelper::envelope(
-            "Support insights for {$period}: {$created} created, {$closed} closed",
+            "Support insights for {$period}: {$volume['created']} created, {$volume['closed']} closed",
             [
                 'period' => $period,
                 'from'   => wp_date('c', $sinceTs),
                 'to'     => wp_date('c', $nowTs),
-                'volume' => ['created' => $created, 'closed' => $closed],
-                'first_response_time' => self::computeTimeStatsFromAgg($rtAgg, $rtSample),
-                'resolution_time'     => self::computeTimeStatsFromAgg($ctAgg, $ctSample),
+                'volume' => $volume,
+                'first_response_time' => $times(Reports::durations($created()->where('first_response_time', '>', 0), 'first_response_time')),
+                'resolution_time'     => $times(Reports::durations($closed()->where('total_close_time', '>', 0), 'total_close_time')),
+                // A reply is owed (waiting_on_agent), or we answered and wait for the customer.
                 'waiting'             => [
-                    'waiting_on_agent'    => $waitingOnAgent,
-                    'waiting_on_customer' => $waitingOnCustomer,
+                    'waiting_on_agent'    => $waits(Reports::waiting($tickets())),
+                    'waiting_on_customer' => $waits(Reports::waitingOnCustomer($tickets())),
                 ],
-                'agent_performance'          => $performance,
+                'agent_performance'           => array_slice($performance, 0, self::MAX_AGENTS),
                 'agent_performance_total'     => $agentTotal,
-                'agent_performance_truncated' => $truncatedAgents,
+                'agent_performance_truncated' => $agentTotal > self::MAX_AGENTS,
             ]
         );
     }
 
-    private static function computeTimeStatsFromAgg($agg, array $sample)
-    {
-        if (!$agg || (int) $agg->cnt === 0) {
-            return ['count' => 0, 'average' => null, 'median' => null, 'max' => null, 'min' => null];
-        }
-
-        return [
-            'count'   => (int) $agg->cnt,
-            'average' => self::formatDuration((float) $agg->avg_val),
-            'median'  => self::formatDuration(self::median($sample)),
-            'max'     => self::formatDuration((float) $agg->max_val),
-            'min'     => self::formatDuration((float) $agg->min_val),
-        ];
-    }
-
-    /**
-     * Aggregate + bounded-sample-for-median pattern for a waiting_since-based population,
-     * mirroring computeTimeStatsFromAgg() but for the TIMESTAMPDIFF-against-now duration used
-     * by the two waiting populations (waiting_on_agent / waiting_on_customer) instead of a
-     * stored duration column.
-     */
-    private static function computeWaitStats($baseQuery)
-    {
-        // waiting_since is stored in site time, so measure against site time, not UTC.
-        $now = current_time('mysql');
-        $agg = (clone $baseQuery)
-            ->selectRaw('COUNT(*) as cnt, AVG(TIMESTAMPDIFF(SECOND, waiting_since, ?)) as avg_val, MAX(TIMESTAMPDIFF(SECOND, waiting_since, ?)) as max_val', [$now, $now])
-            ->first();
-        $sample = ($agg && (int) $agg->cnt > 0)
-            ? (clone $baseQuery)->selectRaw('TIMESTAMPDIFF(SECOND, waiting_since, ?) as wait_sec', [$now])->orderByDesc('id')->limit(500)->pluck('wait_sec')->toArray()
-            : [];
-
-        return [
-            'count'   => $agg ? (int) $agg->cnt : 0,
-            'average' => self::formatDuration($agg ? (float) $agg->avg_val : 0),
-            'max'     => self::formatDuration($agg ? (float) $agg->max_val : 0),
-            'median'  => self::formatDuration(self::median($sample)),
-        ];
-    }
-
-    private static function median(array $values)
-    {
-        if (empty($values)) {
-            return 0;
-        }
-        sort($values);
-        $count = count($values);
-        $mid   = (int) floor($count / 2);
-        return ($count % 2 === 0)
-            ? ($values[$mid - 1] + $values[$mid]) / 2
-            : $values[$mid];
-    }
-
-    private static function formatDuration($seconds)
+    public static function formatDuration($seconds)
     {
         return MCPHelper::formatDuration($seconds);
     }
@@ -940,7 +822,7 @@ class ManagementTools
                         break;
 
                     case 'tag':
-                        $ticket->applyTags($bulkTagIds);
+                        $ticketService->addTags($ticket, $bulkTagIds);
                         $results[] = ['id' => $ticket->id, 'status' => 'tagged'];
                         break;
 
@@ -1015,8 +897,7 @@ class ManagementTools
             return MCPHelper::error('unauthorized', __('No agent found for current user', 'fluent-support'));
         }
 
-        $notificationSettings = new \FluentSupport\App\Services\Notifications\NotificationSettings();
-        if (!$notificationSettings->canUseNotificationTables(true)) {
+        if (!\FluentSupport\App\Modules\Notifications\NotificationService::tablesReady(true)) {
             return MCPHelper::error('not_available', __('Internal notifications are not enabled. Enable them in Fluent Support Settings > Notifications.', 'fluent-support'), [
                 'next_step' => 'Enable internal notifications in Fluent Support admin settings',
             ]);
@@ -1030,7 +911,7 @@ class ManagementTools
         }
 
         $filters = [
-            'category' => \FluentSupport\App\Services\Notifications\NotificationCategory::MENTIONS,
+            'category' => \FluentSupport\App\Modules\Notifications\NotificationService::MENTIONS,
         ];
 
         if ($status !== 'all') {
@@ -1041,8 +922,7 @@ class ManagementTools
             $filters['ticket_id'] = (int) $params['ticket_id'];
         }
 
-        $queryService = new \FluentSupport\App\Services\Notifications\NotificationQueryService();
-        $query        = $queryService->getNotificationsForPerson($agent->id, $filters);
+        $query = \FluentSupport\App\Modules\Notifications\NotificationService::query($agent->id, $filters);
 
         if (!$query) {
             return MCPHelper::error('not_available', __('Internal notifications are not enabled.', 'fluent-support'));
@@ -1050,8 +930,7 @@ class ManagementTools
 
         $paginated = $query->paginate($perPage, ['*'], 'page', $page);
 
-        $unreadCount = (new \FluentSupport\App\Services\Notifications\NotificationQueryService())
-            ->getUnreadCount($agent->id, ['category' => \FluentSupport\App\Services\Notifications\NotificationCategory::MENTIONS]);
+        $unreadCount = \FluentSupport\App\Modules\Notifications\NotificationService::unreadCount($agent->id, ['category' => \FluentSupport\App\Modules\Notifications\NotificationService::MENTIONS]);
 
         $mentions = [];
         foreach ($paginated->items() as $notification) {

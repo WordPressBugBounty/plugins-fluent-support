@@ -5,9 +5,10 @@ namespace FluentSupport\App\Http\Controllers;
 use FluentSupport\App\Models\Attachment;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Modules\PermissionManager;
-use FluentSupport\App\Services\CustomerPortalService;
+use FluentSupport\App\Modules\CustomerPortal\PortalService;
 use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Services\Helper;
+use FluentSupport\App\Services\Includes\FileSystem;
 use FluentSupport\Framework\Http\Request\Request;
 use FluentSupport\App\Services\Includes\UploadService;
 use FluentSupport\App\Services\Storage\StorageManager;
@@ -48,7 +49,7 @@ class UploaderController extends Controller
             return $partsError;
         }
 
-        $onBehalf = (new CustomerPortalService())->sanitizeOnBehalf($request->get('on_behalf', []));
+        $onBehalf = PortalService::sanitizeOnBehalf($request->get('on_behalf', []));
 
         if ($onBehalf) {
             try {
@@ -176,7 +177,14 @@ class UploaderController extends Controller
             'file.max'       => sprintf(__('The file cannot be more than %.01fMB. Please upload somewhere like Dropbox/Google Drive and paste the link in the response', 'fluent-support'), $maxFileSize),
         ];
 
-        $this->validate($files, $validationRules, $validationMessages);
+        // The mimetypes rule reads the file's type through wp_check_filetype_and_ext(),
+        // which checks core's list, so the plugin's types (.md, .json) must apply here too.
+        add_filter('upload_mimes', [FileSystem::class, 'allowTicketMimes']);
+        try {
+            $this->validate($files, $validationRules, $validationMessages);
+        } finally {
+            remove_filter('upload_mimes', [FileSystem::class, 'allowTicketMimes']);
+        }
     }
 
     private function resolveTicketId($request)
@@ -206,26 +214,21 @@ class UploaderController extends Controller
      */
     private function resolveOnBehalfUploader($onBehalf, Request $request)
     {
-        $portalService = new CustomerPortalService();
         $identifier = $request->getSafe('ticket_id', 'intval');
 
         if (!$identifier) {
-            return [null, $portalService->resolveCustomer($onBehalf, $request->getIp(), true)];
+            return [null, PortalService::findCustomer($onBehalf, $request->getIp(), true)];
         }
 
-        $ticket = Ticket::wherePublicIdentifier($identifier)->first();
+        $customer = PortalService::findCustomer($onBehalf, $request->getIp());
+        $ticket = $customer ? Ticket::where('customer_id', $customer->id)->wherePublicIdentifier($identifier)->first() : null;
 
         if (!$ticket) {
-            throw new \Exception(esc_html__('Sorry, You do not have permission to this support ticket', 'fluent-support'));
+            throw PortalService::notFound();
         }
 
-        // getCustomer() also holds an agent to their own mailbox and ticket access.
-        $customer = $portalService->getCustomer([
-            'on_behalf' => $onBehalf,
-            'user_ip'   => $request->getIp(),
-        ], $ticket);
-
-        $portalService->checkCustomerTicketAccess($customer, $ticket, 'response');
+        // The portal's own check, which also holds an agent to their mailboxes.
+        PortalService::assertCanAccess($customer, $ticket, 'response', true);
 
         return [$ticket->id, $customer];
     }
@@ -313,79 +316,4 @@ class UploaderController extends Controller
         return $imageType == 'direct_paste' ? $directPasteUrl : $attachments;
     }
 
-    public function uploadImage(Request $request)
-    {
-        $images = $request->files();
-        $ticketId = $this->resolveTicketId($request);
-
-        if ($accessError = $this->checkTicketAccess($ticketId)) {
-            return $accessError;
-        }
-
-        $validationError = $this->isValidImageType($images);
-        if ($validationError) {
-            return $validationError;
-        }
-
-        try {
-            $uploadedFiles = UploadService::handleUploadToLocal($ticketId, $images);
-        } catch (\Exception $e) {
-            return $this->sendError([
-                'message' => Helper::getSafeErrorMessage($e),
-            ]);
-        }
-
-        return [
-            'images' => $uploadedFiles,
-        ];
-    }
-
-    private function isValidImageType($images)
-    {
-        if (empty($images['image'])) {
-            return $this->sendError([
-                'message' => __('No image file provided.', 'fluent-support'),
-            ]);
-        }
-
-        $file = $images['image'];
-        $tempPath = $file->getPathname();
-        $extension = strtolower($file->getClientOriginalExtension());
-        $allowedExtensions = ['gif', 'ief', 'jpeg', 'jpg', 'webp', 'pjpeg', 'ktx', 'png'];
-
-        if (!in_array($extension, $allowedExtensions)) {
-            return $this->sendError([
-                'message' => __('Invalid image file type.', 'fluent-support'),
-            ]);
-        }
-
-        $allowedMimes = Helper::getMimeGroups()['images']['mimes'];
-        $realMime = $this->detectMimeType($tempPath);
-
-        if (!$realMime || !in_array($realMime, $allowedMimes)) {
-            return $this->sendError([
-                'message' => __('File content does not match the image type.', 'fluent-support'),
-            ]);
-        }
-
-        return null;
-    }
-
-    private function detectMimeType($filePath)
-    {
-        if (function_exists('finfo_open')) {
-            $finfo = finfo_open(FILEINFO_MIME_TYPE);
-            $mime = finfo_file($finfo, $filePath);
-            finfo_close($finfo);
-            return $mime;
-        }
-
-        if (function_exists('mime_content_type')) {
-            return mime_content_type($filePath);
-        }
-
-        // getimagesize works for standard image formats as last resort
-        $imageInfo = @getimagesize($filePath);
-        return $imageInfo ? $imageInfo['mime'] : false;
-    }
 }

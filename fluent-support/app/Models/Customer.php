@@ -3,13 +3,10 @@
 namespace FluentSupport\App\Models;
 
 use FluentSupport\Framework\Database\Orm\Builder;
-use FluentSupport\Framework\Support\Arr;
-use FluentSupport\App\Models\Traits\CustomerTrait;
+use FluentSupport\App\Modules\Customers\CustomerService;
 
 class Customer extends Person
 {
-    use CustomerTrait;
-
     protected static $type = 'customer';
 
     protected $searchable = [
@@ -59,76 +56,13 @@ class Customer extends Person
     }
 
     /**
-     * Find the customer for this data or create one. An existing record is only
-     * updated when the data carries a user_id or remote_uid.
-     *
-     * @param array $customerData
+     * @deprecated Use CustomerService::findOrCreate().
      * @return false|Customer
      */
     public static function maybeCreateCustomer($customerData)
     {
-        $customer = self::getCustomerFromData($customerData);
-        $email = Arr::get($customerData, 'email');
-        $user = $email ? get_user_by('email', $email) : false;
-        if ($user) {
-            if ($user->first_name) {
-                $customerData['first_name'] = $user->first_name;
-            }
-            if ($user->last_name) {
-                $customerData['last_name'] = $user->last_name;
-            }
-            if (empty($customerData['first_name']) && empty($customerData['last_name'])) {
-                $customerData['first_name'] = $user->display_name;
-            }
-            $customerData['user_id'] = $user->ID;
-        }
-
-        if (!$customer) {
-            if (!empty($customerData['last_ip_address'])) {
-                $customerData['ip_address'] = $customerData['last_ip_address'];
-            }
-
-            $customerData = self::explodeFullName($customerData);
-
-            $customer = self::create($customerData);
-
-            if ($customer && $customer->exists) {
-                /*
-                 * Action on customer create
-                 *
-                 * @since v1.0.0
-                 * @param object $customer
-                 */
-                do_action('fluent_support/customer_created', $customer);
-            }
-
-            return $customer;
-        }
-
-        // Never link an existing row to a different WP account by email match.
-        // Linking happens on create, on registration, or by an agent.
-        $incomingUserId = (int) Arr::get($customerData, 'user_id');
-
-        if ($incomingUserId && $incomingUserId !== (int) $customer->user_id) {
-            unset($customerData['user_id']);
-        }
-
-        // The incoming email is unverified (WP lets users change theirs without
-        // confirmation), so it must not overwrite a linked customer's address.
-        // That only changes via EmailClaimService or an agent edit.
-        if ((int) $customer->user_id) {
-            unset($customerData['email']);
-        }
-
-        if (!empty($customerData['user_id']) || !empty($customerData['remote_uid'])) {
-            $customerData = array_filter($customerData);
-            $customer->fill($customerData);
-            $customer->save();
-        }
-
-        return $customer;
+        return CustomerService::findOrCreate((array) $customerData);
     }
-
 
     /**
      * @return Model Collection
@@ -145,53 +79,47 @@ class Customer extends Person
     }
 
     /**
-     * Look up by remote_uid, then user_id, then email.
-     *
-     * @param array $customerData
+     * @deprecated Use CustomerService::find().
      * @return false|Customer
      */
     public static function getCustomerFromData($customerData)
     {
-        $remoteUid = Arr::get($customerData, 'remote_uid');
-        $email     = Arr::get($customerData, 'email');
-        $userId    = (int) Arr::get($customerData, 'user_id');
-
-        if ($remoteUid) {
-            $customer = self::where('remote_uid', $remoteUid)->first();
-
-            if ($customer) {
-                return $customer;
-            }
-        }
-
-        // When a user id is given, don't fall back to email: a WP account's email
-        // is unverified (the REST users endpoint skips confirmation), so it must
-        // not reach another person's row. Email isn't unique, so take the oldest
-        // match to keep replies threading onto the original record.
-        if ($userId) {
-            return self::where('user_id', $userId)->orderBy('id', 'ASC')->first() ?: false;
-        }
-
-        if ($email) {
-            return self::where('email', $email)->orderBy('id', 'ASC')->first() ?: false;
-        }
-
-        return false;
+        return CustomerService::find((array) $customerData);
     }
 
     /**
-     * @return mixed
+     * Barred from support: any status but 'active'. Imported rows can have an
+     * empty status, which counts as active.
      */
-    public function getTicketCounts()
+    public function isBlocked()
     {
-        return Ticket::where('customer_id', $this->id)->count();
+        return ($this->status ?: 'active') !== 'active';
+    }
+
+    public function canAccessPortal()
+    {
+        return !$this->isBlocked();
     }
 
     /**
-     * @return mixed
+     * Same as portal access for now, kept apart so an email verification
+     * policy can change one without the other.
      */
-    public function getResponseCounts()
+    public function canReceiveNotifications()
     {
-        return Conversation::where('person_id', $this->id)->count();
+        return !$this->isBlocked();
+    }
+
+    /**
+     * No WordPress account (integrations store 0 as well as NULL).
+     */
+    public function scopeUnclaimed($query)
+    {
+        return $query->where(fn($q) => $q->whereNull('user_id')->orWhere('user_id', 0));
+    }
+
+    public function scopeClaimed($query)
+    {
+        return $query->whereNotNull('user_id')->where('user_id', '!=', 0);
     }
 }

@@ -23,6 +23,24 @@ add_filter('fluent_support/dashboard_notice', function ($messages) {
     return $messages;
 }, 100);
 
+// The same, on every admin page: tickets and email piping keep working on an older Pro,
+// its reports and connectors may not.
+add_action('admin_notices', function () {
+    if (!defined('FLUENTSUPPORTPRO_PLUGIN_VERSION') || !current_user_can('update_plugins')
+        || !version_compare(FLUENT_SUPPORT_PRO_MIN_VERSION, FLUENTSUPPORTPRO_PLUGIN_VERSION, '>')) {
+        return;
+    }
+
+    $updateUrl = admin_url('plugins.php?s=fluent-support-pro&plugin_status=all&fluentsupport_pro_check_update=' . time());
+    printf(
+        '<div class="notice notice-warning"><p>%s <a href="%s">%s</a></p></div>',
+        /* translators: %s is the Fluent Support Pro version this version of Fluent Support needs */
+        esc_html(sprintf(__('Please update Fluent Support Pro to %s. Tickets and email piping keep working; reports and connectors may not until it is updated.', 'fluent-support'), FLUENT_SUPPORT_PRO_MIN_VERSION)),
+        esc_url($updateUrl),
+        esc_html__('Update now', 'fluent-support')
+    );
+});
+
 // Remote storage uploads are failing: files are being kept on this server instead.
 add_filter('fluent_support/dashboard_notice', function ($messages) {
     if (!\FluentSupport\App\Modules\PermissionManager::currentUserCan('fst_manage_settings')) {

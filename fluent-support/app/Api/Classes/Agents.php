@@ -2,7 +2,7 @@
 
 namespace FluentSupport\App\Api\Classes;
 
-use FluentSupport\App\Http\Controllers\AuthController;
+use FluentSupport\App\Modules\Auth\AuthService;
 use FluentSupport\App\Models\Agent;
 
 /**
@@ -87,9 +87,7 @@ class Agents
         }
 
         if (!username_exists($data['username'])) {
-            $authController = new AuthController();
-            $createdUser = $authController->createUser($data);
-            $authController->maybeUpdateUser($createdUser, $data);
+            $createdUser = AuthService::createUser($data);
             if ($createdUser) {
                 $data['user_id'] = $createdUser;
                 return Agent::create($data);

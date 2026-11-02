@@ -9,7 +9,7 @@ use FluentSupport\App\Models\Customer;
 use FluentSupport\App\Models\Meta;
 use FluentSupport\App\Models\Notification;
 use FluentSupport\App\Models\Ticket;
-use FluentSupport\App\Services\Notifications\NotificationSettings;
+use FluentSupport\App\Modules\Notifications\NotificationService;
 
 /**
  * Moves a customer record onto its WordPress account's new email address once
@@ -307,7 +307,7 @@ class EmailClaimService
 
         // Notification tables only exist once internal notifications have been
         // enabled, so check before querying them.
-        $hasNotifications = (new NotificationSettings())->notificationTablesExist();
+        $hasNotifications = NotificationService::tablesExist();
 
         if ($hasNotifications) {
             Notification::where('actor_id', $source->id)

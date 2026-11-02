@@ -6,10 +6,21 @@ use Exception;
 use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\TicketHelper;
-use FluentSupport\App\Services\TicketQueryService;
 use FluentSupport\App\Services\Tickets\TicketService;
 use FluentSupport\Framework\Support\Arr;
 
+/**
+ * Display attributes set on a loaded ticket before it is sent:
+ *
+ * @property string     $human_date       "3 hours ago", from created_at.
+ * @property mixed      $preview_response The latest response, for list rows.
+ * @property array      $custom_fields    Pro custom field values.
+ * @property array|null $created_by_agent Agent who opened the ticket for the customer.
+ *
+ * Column set outside $fillable:
+ *
+ * @property string     $content_hash     md5 of content; email piping uses it to spot a repeated email.
+ */
 class Ticket extends Model
 {
     protected $table = 'fs_tickets';
@@ -165,54 +176,11 @@ class Ticket extends Model
     }
 
     /**
-     * @param ModelQueryBuilder $query
-     * @param array $search
-     * @return ModelQueryBuilder
+     * @deprecated Use TicketQuery::filterTickets() (the "tickets" advanced filter provider).
      */
-
     public function doSearchForAdvancedFilter($query, $search)
     {
-        foreach ($search as $s) {
-            $operator = $s['operator'];
-            if (in_array($s['property'], ['title', 'content'])) {
-                if ($operator == 'contains') {
-                    $query = $query->where(function ($query) use ($s) {
-                        $query->where($s['property'], 'LIKE', "%" . $s['value'] . "%");
-                    });
-                } elseif ($operator == 'not_contains') {
-                    $query = $query->where(function ($query) use ($s) {
-                        $query->where($s['property'], 'NOT LIKE', '%' . $s['value'] . '%');
-                    });
-                }
-            }
-
-            if ($s['property'] == 'conversation_content') {
-                $operator = $s['operator'];
-                if ($operator == 'contains') {
-                    $query = $query->whereHas('responses', function ($q) use ($s) {
-                        $q->where('content', 'LIKE', "%" . $s['value'] . "%");
-                    });
-
-                } else if ($operator == 'not_contains') {
-                    $query = $query->whereHas('responses', function ($q) use ($s) {
-                        $q->where('content', 'NOT LIKE', "%" . $s['value'] . "%");
-                    });
-                }
-            }
-
-            if ($s['property'] == 'source') {
-                $query = static::buildSourceFilterQuery($query, $s);
-            }
-
-            if (in_array($s['property'], ['created_at', 'updated_at', 'waiting_since', 'last_agent_response', 'last_customer_response'])) {
-                $query = (new \FluentSupport\App\Models\Ticket())->buildDateBaseFilterQuery($query, $s);
-            }
-
-            if (in_array($s['property'], ['status', 'client_priority', 'priority', 'tags', 'product', 'waiting_for_reply', 'agent_id', 'mailbox_id'])) {
-                $query = (new \FluentSupport\App\Models\Ticket())->buildPropertiesFilterQuery($query, $s);
-            }
-        }
-        return $query;
+        return \FluentSupport\App\Services\Tickets\TicketQuery::filterTickets($query, (array) $search);
     }
 
     /** Advanced-filter value for tickets with no recorded source (older tickets). */
@@ -241,47 +209,6 @@ class Ticket extends Model
             'zendesk'                      => __('Imported: Zendesk', 'fluent-support'),
             self::SOURCE_NONE              => __('No source', 'fluent-support'),
         ]);
-    }
-
-    /**
-     * Source "in" / "not in". SOURCE_NONE stands for NULL or empty, which SQL's
-     * IN and NOT IN would otherwise skip.
-     *
-     * @param \FluentSupport\Framework\Database\Orm\Builder $query
-     * @param array $filter
-     * @return \FluentSupport\Framework\Database\Orm\Builder
-     */
-    public static function buildSourceFilterQuery($query, $filter)
-    {
-        $values = array_values(array_filter(array_map('sanitize_text_field', (array) Arr::get($filter, 'value', [])), 'strlen'));
-        if (!$values) {
-            return $query;
-        }
-
-        $includeNone = in_array(self::SOURCE_NONE, $values, true);
-        $sources = array_values(array_diff($values, [self::SOURCE_NONE]));
-
-        if (Arr::get($filter, 'operator') === 'not_in') {
-            return $query->where(function ($q) use ($sources, $includeNone) {
-                if ($includeNone) {
-                    $q->whereNotNull('source')->where('source', '!=', '');
-                    if ($sources) {
-                        $q->whereNotIn('source', $sources);
-                    }
-                } else {
-                    $q->whereNotIn('source', $sources)->orWhereNull('source');
-                }
-            });
-        }
-
-        return $query->where(function ($q) use ($sources, $includeNone) {
-            if ($sources) {
-                $q->whereIn('source', $sources);
-            }
-            if ($includeNone) {
-                $q->orWhereNull('source')->orWhere('source', '');
-            }
-        });
     }
 
     /**
@@ -340,133 +267,6 @@ class Ticket extends Model
     }
 
     /**
-     * @param $query
-     * @param $filters
-     * @return ModelQueryBuilder
-     */
-    public function scopeApplyFilters($query, $filters)
-    {
-        $supportedColumns = ['product_id', 'client_priority', 'priority', 'mailbox_id'];
-        foreach ($filters as $filterKey => $filterValue) {
-            if (!$filterValue && ($filterValue !== '0' && $filterValue !== 0)) {
-                continue;
-            }
-            if ($filterKey == 'status_type') {
-                $statusArray = Helper::getTkStatusesByGroupName($filterValue);
-                if ($statusArray) {
-                    $query->whereIn('status', $statusArray);
-                }
-            } else if (in_array($filterKey, $supportedColumns)) {
-                if (is_array($filterValue)) {
-                    $query->whereIn($filterKey, $filterValue);
-                } else {
-                    $query->where($filterKey, $filterValue);
-                }
-            } else if ($filterKey == 'waiting_for_reply') {
-                if ($filterValue != 'yes') {
-                    continue;
-                }
-                $query = $this->scopeWaitingOnly($query);
-            } else if ($filterKey == 'agent_id') {
-                if (is_array($filterValue)) {
-                    $hasUnassigned = in_array('unassigned', $filterValue);
-                    $agentIds = array_filter($filterValue, function($v) {
-                        return $v !== 'unassigned';
-                    });
-
-                    if ($hasUnassigned && !empty($agentIds)) {
-                        $query->where(function($q) use ($agentIds) {
-                            $q->whereNull('agent_id')
-                              ->orWhereIn('agent_id', $agentIds);
-                        });
-                    } elseif ($hasUnassigned) {
-                        $query->whereNull('agent_id');
-                    } elseif (!empty($agentIds)) {
-                        if (defined('FLUENTSUPPORTPRO')) {
-                            if (isset($filters['watcher']) && $filters['watcher'] == 'watcher') {
-                                $watcherTickets = [];
-                                foreach ($agentIds as $agentId) {
-                                    $watcherTickets = array_merge($watcherTickets, TicketHelper::getWatcherTicketIds($agentId));
-                                }
-                                $query->whereIn('id', array_unique($watcherTickets));
-                            } else {
-                                $query->whereIn('agent_id', $agentIds);
-                            }
-                        } else {
-                            $query->whereIn('agent_id', $agentIds);
-                        }
-                    }
-                } else {
-                    // Single value (legacy)
-                    if ($filterValue == 'unassigned') {
-                        $query->whereNull($filterKey);
-                    } else {
-                        if (defined('FLUENTSUPPORTPRO')) {
-                            if (isset($filters['watcher']) && $filters['watcher'] == 'watcher') {
-                                $watcherTickets = TicketHelper::getWatcherTicketIds($filterValue);
-                                $query->whereIn('id', $watcherTickets);
-                            } else {
-                                $query->where($filterKey, $filterValue);
-                            }
-                        } else {
-                            $query->where($filterKey, $filterValue);
-                        }
-                    }
-                }
-            } else if ($filterKey == 'agent_group') {
-                $groupIds = is_array($filterValue) ? $filterValue : [$filterValue];
-                $groupIds = array_filter(array_map('intval', $groupIds));
-                if (!empty($groupIds)) {
-                    $agentIds = TagPivot::where('source_type', 'agent_group')
-                        ->whereIn('tag_id', $groupIds)
-                        ->pluck('source_id')
-                        ->toArray();
-                    if ($agentIds) {
-                        $query->whereIn('agent_id', $agentIds);
-                    } else {
-                        $query->whereRaw('1 = 0');
-                    }
-                }
-            } else if ($filterKey == 'ticket_tags') {
-                if (!$filterValue) {
-                    continue;
-                }
-                $query->whereHas('tags', function ($q) use ($filterValue) {
-                    $q->whereIn('tag_id', $filterValue);
-                });
-            }
-        }
-
-        return $query;
-    }
-
-    /**
-     * @param ModelQueryBuilder $query
-     * @param int $agentId
-     * @return ModelQueryBuilder
-     */
-    public function scopeFilterByAgentId($query, $agentId)
-    {
-        if ($agentId) {
-            $query->where('agent_id', $agentId);
-        }
-
-        return $query;
-    }
-
-    /**
-     * @param ModelQueryBuilder $query
-     * @param int $customerId
-     * @return ModelQueryBuilder
-     */
-    public function scopeFilterByCustomerId($query, $customerId)
-    {
-        $query->where('customer_id', $customerId);
-
-        return $query;
-    }
-
-    /**
      * @param ModelQueryBuilder $query
      * @param int $productId
      * @return ModelQueryBuilder
@@ -481,258 +281,11 @@ class Ticket extends Model
     }
 
     /**
-     * @param ModelQueryBuilder $query
-     * @param array $priorities
-     * @return ModelQueryBuilder
-     */
-    public function scopeFilterByPriorities($query, $priorities)
-    {
-        if ($priorities) {
-            $query->whereIn('priority', $priorities);
-        }
-
-        return $query;
-    }
-
-    /**
-     * @param $filter
-     * @return string[]
-     */
-
-    public static function parseRelationalFilterQueryMethods($filter)
-    {
-        // default operator = in
-        $method = 'whereHas';
-        $subMethod = 'whereIn';
-
-        switch ($filter['operator']) {
-            case 'not_in':
-                $method = 'whereDoesntHave';
-                $subMethod = 'whereIn';
-
-                break;
-            case 'in_all':
-                $method = 'whereHas';
-                $subMethod = 'where';
-
-                break;
-            case 'not_in_all':
-                $method = 'whereDoesntHave';
-                $subMethod = 'where';
-
-                break;
-        }
-
-        return [$method, $subMethod];
-    }
-
-    /**
-     * Parse filter to set proper operator and value for the filter query.
-     *
-     * @param array $filter
-     * @return array
-     */
-    public static function filterParser($filter)
-    {
-        switch ($filter['operator']) {
-            case 'before':
-                $filter['operator'] = '<';
-                $filter['value'] = $filter['value'] . ' 23:59:59';
-                break;
-
-            case 'after':
-                $filter['operator'] = '>';
-                $filter['value'] = $filter['value'] . ' 23:59:59';
-                break;
-
-            case 'date_equal':
-                $filter['operator'] = 'LIKE';
-                $filter['value'] = '%' . $filter['value'] . '%';
-                break;
-
-            case 'days_before':
-                $filter['operator'] = '<';
-                $filter['value'] = gmdate('Y-m-d', time() - $filter['value'] * 24 * 60 * 60);
-                break;
-
-            case 'days_within':
-                $filter['operator'] = 'BETWEEN';
-                $filter['value'] = [
-                    gmdate('Y-m-d', time() - $filter['value'] * 24 * 60 * 60),
-                    gmdate('Y-m-d') . ' 23:59:59'
-                ];
-                break;
-            case 'date_range':
-                $filter['operator'] = 'BETWEEN';
-                if (isset($filter['value'][0]))
-                    $filter['value'][0] .= ' 00:00:00';
-                if (isset($filter['value'][1]))
-                    $filter['value'][1] .= ' 23:59:59';
-                break;
-        }
-
-        return $filter;
-    }
-
-    /**
-     * @param \FluentSupport\Framework\Database\Orm\Builder|\FluentSupport\Framework\Database\Query\Builder $query
-     * @param array $filters
-     * @return ModelQueryBuilder
-     */
-    public function buildDateBaseFilterQuery($query, $filters)
-    {
-        $filter = static::filterParser($filters);
-        $query->where(function ($dateQuery) use ($filter) {
-
-            if ($filter['operator'] == 'BETWEEN') {
-                $dateQuery->whereBetween($filter['property'], $filter['value']);
-            } else {
-                $dateQuery->where($filter['property'], $filter['operator'], $filter['value']);
-            }
-        });
-
-        return $query;
-    }
-
-    /**
-     * @param $relation
-     * @param $query
-     * @param $method
-     * @param $subMethod
-     * @param $subField
-     * @param $filter
-     * @param false $provider
-     * @return ModelQueryBuilder
-     */
-
-    public static function buildRelationFilterQuery($relation, $query, $method, $subMethod, $subField, $filter, $provider = false)
-    {
-        if (in_array($filter['operator'], ['in_all', 'not_in_all']) && $filter['value']) {
-            foreach ($filter['value'] as $item) {
-                $query = static::buildRelationFilterQuery($relation, $query, $method, $subMethod, $subField, ['value' => $item, 'operator' => ''], $provider);
-            }
-        } else {
-            $query = $query->{$method}($relation, function ($relationQuery) use ($subMethod, $subField, $filter, $provider) {
-                $relationQuery = $relationQuery->{$subMethod}($subField, $filter['value']);
-
-                if ($provider) {
-                    $relationQuery = $relationQuery->where('provider', $provider);
-                }
-
-                return $relationQuery;
-            });
-        }
-
-        return $query;
-    }
-
-    /**
-     * @param $query
-     * @param $filter
-     * @return ModelQueryBuilder
-     */
-
-    public function buildPropertiesFilterQuery($query, $filter)
-    {
-        if (in_array($filter['property'], ['tags', 'product'])) {
-            $subField = $filter['property'] == 'tags' ? 'tag_id' : 'product_id';
-            list($method, $subMethod) = static::parseRelationalFilterQueryMethods($filter);
-            $query = static::buildRelationFilterQuery($filter['property'], $query, $method, $subMethod, $subField, $filter);
-        } elseif ($filter['property'] == 'waiting_for_reply') {
-            if (($filter['value'] == 'yes' && $filter['operator'] == 'in') || ($filter['value'] == 'no' && $filter['operator'] == 'not_in')) {
-                $query = $query->where(function ($q) {
-                    $q->whereColumn('last_agent_response', '<', 'last_customer_response')
-                        ->orWhereNull('last_agent_response')
-                        ->orWhere('status', 'new');
-                });
-            } else {
-                $query = $query->where(function ($q) {
-                    $q->whereColumn('last_customer_response', '<', 'last_agent_response');
-                });
-            }
-        } else {
-            $method = $filter['operator'] == 'in' ? 'whereIn' : 'whereNotIn';
-            $query = $query->{$method}($filter['property'], (array)$filter['value']);
-        }
-        return $query;
-    }
-
-    /**
-     * @param $provider
-     * @param $query
-     * @param $search
-     * @param string $operator
-     * @return ModelQueryBuilder
-     */
-    public function buildSearchableQuery($provider, $query, $search, $operator = 'LIKE')
-    {
-        switch ($provider) {
-            case 'customer':
-                $fields = (new Customer())->getSearchableFields();
-                break;
-            case 'agent':
-                $fields = (new Agent())->getSearchableFields();
-                break;
-            default:
-                $fields = $this->searchable;
-                break;
-        }
-
-        $query->whereHas($provider, function ($query) use ($fields, $search, $operator) {
-            $query->where(array_shift($fields), $operator, $search);
-
-            $nameArray = explode(' ', (string) $search);
-
-            if (count($nameArray) >= 2) {
-                $query->orWhere(function ($q) use ($nameArray, $operator) {
-                    $firstName = array_shift($nameArray);
-                    $lastName = implode(' ', $nameArray);
-
-                    $q->where('first_name', $operator, $firstName);
-                    $q->where('last_name', $operator, $lastName);
-                });
-            }
-
-            foreach ($fields as $field) {
-                $query->orWhere($field, $operator, $search);
-            }
-        });
-
-        return $query;
-    }
-
-    /**
-     * Filter by fields on the related customer or agent.
-     * @param $provider
-     * @param $query
-     * @param $filters
-     * @return ModelQueryBuilder
+     * @deprecated Use TicketQuery::filterPerson() (the "customer" and "agent" advanced filter providers).
      */
     public function filterTicketByUser($provider, $query, $filters)
     {
-        foreach ($filters as $filter) {
-            if ($filter['operator'] == 'in' || $filter['operator'] == 'not_in') {
-                $method = $filter['operator'] == 'in' ? 'whereIn' : 'whereNotIn';
-                $query = $query->whereHas($provider, function ($q) use ($method, $filter) {
-                    $q->{$method}($filter['property'], $filter['value']);
-                });
-            }
-
-            if ($filter['operator'] == 'contains' || $filter['operator'] == 'not_contains') {
-                $operator = $filter['operator'] == 'contains' ? 'LIKE' : 'NOT LIKE';
-                $query->whereHas($provider, function ($q) use ($operator, $filter) {
-                    $q->where($filter['property'], $operator, '%' . $filter['value'] . '%');
-                });
-            }
-
-            if ($filter['operator'] == '=' || $filter['operator'] == '!=') {
-                $operator = $filter['operator'];
-                $query->whereHas($provider, function ($q) use ($operator, $filter) {
-                    $q->where($filter['property'], $operator, $filter['value']);
-                });
-            }
-        }
-        return $query;
+        return \FluentSupport\App\Services\Tickets\TicketQuery::filterPerson($provider, $query, (array) $filters);
     }
 
     /**
@@ -746,7 +299,8 @@ class Ticket extends Model
 
         return $this->hasMany(
             $class, 'ticket_id', 'id'
-        )->orderBy('created_at', 'desc')
+        )->where('conversation_type', '!=', 'schedule')
+            ->orderBy('created_at', 'desc')
             ->orderBy('id', 'desc');
     }
 
@@ -787,7 +341,7 @@ class Ticket extends Model
 
         return $this->hasOne(
             $class, 'ticket_id', 'id'
-        );
+        )->where('conversation_type', '!=', 'schedule');
     }
 
     public function tags()
@@ -868,17 +422,12 @@ class Ticket extends Model
         );
     }
 
-
+    /**
+     * @deprecated Use TicketService::deleteTicket(), which also fires ticket_deleted.
+     */
     public function deleteTicket()
     {
-        /*
-         * Action on ticket deleting
-         *
-         * @since v1.0.0
-         * @param object $ticket
-         */
-        do_action('fluent_support/deleting_ticket', $this);
-        $this->delete();
+        (new \FluentSupport\App\Services\Tickets\TicketService())->deleteTicket($this);
     }
 
     public static function getNextSerialNumber()
@@ -978,11 +527,8 @@ class Ticket extends Model
 
     public function customData($scope = 'admin', $rendered = false)
     {
-        if (!defined('FLUENTSUPPORTPRO')) {
-            return [];
-        }
-
-        $fields = \FluentSupportPro\App\Services\CustomFieldsService::getFieldLabels($scope);
+        // Pro defines the fields; without it there are none.
+        $fields = apply_filters('fluent_support/custom_field_labels', [], $scope);
 
         if (!$fields) {
             return [];
@@ -1000,7 +546,7 @@ class Ticket extends Model
 
         $formattedData = [];
 
-        $customRenderers = \FluentSupportPro\App\Services\CustomFieldsService::getCustomerRenderers();
+        $customRenderers = apply_filters('fluent_support/custom_field_renders_type', []);
 
         foreach ($customRows as $row) {
             $dataKey = $row->key;
@@ -1105,63 +651,23 @@ class Ticket extends Model
     }
 
     /**
+     * @deprecated Use TicketService::addTags().
      * @param int|array $tagIds
      * @return bool True if any tag was added.
      */
     public function applyTags($tagIds)
     {
-        $result = false;
-
-        if (!is_array($tagIds)) {
-            $tagIds = array($tagIds);
-        }
-
-        foreach ($tagIds as $tagId) {
-            if (!$this->hasTag($tagId)) {
-                $this->tags()->attach($tagId, ['source_type' => 'ticket_tag']);
-                $result = true;
-
-                /*
-                 * Action while tag added to ticket
-                 *
-                 * @since v1.0.0
-                 * @param integer $tagId
-                 * @param object  $ticket
-                 */
-                do_action('fluent_support/ticket_tag_added', $tagId, $this);
-            }
-        }
-        return $result;
+        return (bool) (new \FluentSupport\App\Services\Tickets\TicketService())->addTags($this, $tagIds);
     }
 
     /**
+     * @deprecated Use TicketService::removeTags().
      * @param int|array $tagIds
      * @return bool True if any tag was removed.
      */
     public function detachTags($tagIds)
     {
-        $result = false;
-
-        if (!is_array($tagIds)) {
-            $tagIds = array($tagIds);
-        }
-
-        foreach ($tagIds as $tagId) {
-            if ($this->hasTag($tagId)) {
-                $this->tags()->detach($tagId);
-
-                /*
-                 * Action while tag removed from ticket
-                 *
-                 * @since v1.0.0
-                 * @param integer $tagId
-                 * @param object  $ticket
-                 */
-                do_action('fluent_support/ticket_tag_removed', $tagId, $this);
-                $result = true;
-            }
-        }
-        return $result;
+        return (bool) (new \FluentSupport\App\Services\Tickets\TicketService())->removeTags($this, $tagIds);
     }
 
     /**
@@ -1177,18 +683,11 @@ class Ticket extends Model
                 return new \WP_Error('error', 'A valid email is required to create a ticket');
             }
 
-            $existingCustomer = Customer::where('email', $email)->first();
-            if ($existingCustomer) {
-                $ticketData['customer_id'] = $existingCustomer->id;
-            } else {
-                $customerData = Arr::only($maybeNewCustomer, (new Customer())->getFillable());
-                $customerData = array_filter($customerData);
-                $createCustomer = Customer::create($customerData);
-                if (!$createCustomer) {
-                    return new \WP_Error('error', 'Customer could not be created');
-                }
-                $ticketData['customer_id'] = $createCustomer->id;
+            $customer = \FluentSupport\App\Modules\Customers\CustomerService::findOrCreate(Arr::only($maybeNewCustomer, (new Customer())->getFillable()));
+            if (!$customer) {
+                return new \WP_Error('error', 'Customer could not be created');
             }
+            $ticketData['customer_id'] = $customer->id;
         }
 
         if (empty($ticketData['customer_id'])) {
@@ -1198,35 +697,6 @@ class Ticket extends Model
         $customer = Customer::findOrFail($ticketData['customer_id']);
 
         return (new TicketService())->storeTicket($ticketData, $customer);
-    }
-
-    public static function countTicketByMailBoxId($mailbox_id)
-    {
-        return self::where('mailbox_id', $mailbox_id)->count();
-    }
-
-    public static function syncMailBoxId($mailbox_id, $fallback_id)
-    {
-        return self::where('mailbox_id', $mailbox_id)
-            ->update([
-                'mailbox_id' => $fallback_id
-            ]);
-    }
-
-    public static function getTicketsQuery()
-    {
-        return self::with([
-            'customer'         => function ($query) {
-                $query->select(['first_name', 'last_name', 'email', 'id', 'avatar']);
-            }, 'agent'         => function ($query) {
-                $query->select(['first_name', 'last_name', 'id']);
-            },
-            'product',
-            'tags',
-            'preview_response' => function ($query) {
-                $query->latest('id');
-            }
-        ]);
     }
 
     public function getSettingsValue($valueKey = false, $default = false)

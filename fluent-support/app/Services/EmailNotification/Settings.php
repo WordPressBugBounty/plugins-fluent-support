@@ -4,7 +4,7 @@ namespace FluentSupport\App\Services\EmailNotification;
 use FluentSupportPro\Database\Migrations\TimeTrackMigrator;
 
 use FluentSupport\App\Services\Helper;
-use FluentSupport\App\Services\Notifications\NotificationSettings;
+use FluentSupport\App\Modules\Notifications\NotificationService;
 use FluentSupport\Framework\Support\Arr;
 
 class Settings
@@ -33,12 +33,10 @@ class Settings
             ];
         }
 
-        if ($settingsKey == NotificationSettings::OPTION_KEY) {
-            $notificationSettings = new NotificationSettings();
-
+        if ($settingsKey == NotificationService::OPTION_KEY) {
             return [
-                'settings' => $notificationSettings->get(false),
-                'fields'   => $notificationSettings->getFields()
+                'settings' => NotificationService::settings(),
+                'fields'   => NotificationService::settingsFields()
             ];
         }
 
@@ -57,10 +55,7 @@ class Settings
     public function save($settingsKey, $settings)
     {
         if ($settingsKey == 'global_business_settings' && is_array($settings) && array_key_exists('internal_notifications_enabled', $settings)) {
-            $notificationSettings = new NotificationSettings();
-            $savedNotificationSettings = $notificationSettings->get(false);
-            $savedNotificationSettings['enabled'] = $settings['internal_notifications_enabled'];
-            $notificationSettings->save($savedNotificationSettings);
+            NotificationService::saveSettings(['enabled' => $settings['internal_notifications_enabled']] + NotificationService::settings());
         }
 
         if ($settingsKey == 'global_business_settings' && empty($settings['accepted_file_types'])) {
@@ -93,8 +88,8 @@ class Settings
             }
         }
 
-        if ($settingsKey == NotificationSettings::OPTION_KEY) {
-            return (new NotificationSettings())->save($settings);
+        if ($settingsKey == NotificationService::OPTION_KEY) {
+            return NotificationService::saveSettings($settings);
         }
 
         $result = Helper::updateOption($settingsKey, $settings);
@@ -122,7 +117,7 @@ class Settings
             // translators: %1$s is opening paragraph tag, %2$s is closing paragraph tag
             'login_message'         => sprintf(__('%1$sPlease login or create an account to access the Customer Support Portal%2$s [fluent_support_auth]', 'fluent-support'), '<p>', '</p>'),
             'disable_public_ticket' => 'no',
-            'accepted_file_types'   => ['images', 'csv', 'documents', 'zip', 'json'],
+            'accepted_file_types'   => ['images', 'csv', 'documents', 'zip', 'json', 'text'],
             'max_file_size'         => 2,
             'max_file_upload'       => 3,
             'del_files_on_close'    => 'no',

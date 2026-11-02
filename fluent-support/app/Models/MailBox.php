@@ -158,12 +158,13 @@ class MailBox extends Model
         return (string) apply_filters('fluent_support/mailbox_from_name', $name, $this, $agent);
     }
 
-    // A header value: no line breaks, quotes or angle brackets, no unparsed smartcodes.
+    // A header value: no line breaks, quotes, angle brackets or address separators, no
+    // unparsed smartcodes. The name also goes into Reply-To, which wp_mail() splits on commas.
     private static function cleanFromName($name)
     {
         $name = preg_replace('/{{[^}]*}}/', '', (string) $name);
         $name = wp_strip_all_tags($name, true);
-        $name = preg_replace('/[\x00-\x1F\x7F"<>]+/u', ' ', $name);
+        $name = preg_replace('/[\x00-\x1F\x7F",;<>\\\\]+/u', ' ', $name);
         $name = trim(preg_replace('/\s+/u', ' ', $name));
 
         return mb_substr($name, 0, 120);
@@ -227,56 +228,5 @@ class MailBox extends Model
             ->where('object_id', $this->id)
             ->delete();
     }
-    /**
-     * @param int $id
-     * @return MailBox
-     */
-    public function getMailBox ($id )
-    {
-        return MailBox::findOrFail($id);
-    }
 
-    /**
-     * @param array $data
-     * @return MailBox
-     */
-    public function createMailBox ( $data )
-    {
-        if ($data['box_type'] == 'email') {
-            $data['settings'] = [
-                'admin_email_address' => ''
-            ];
-        } else {
-            $data['settings'] = [
-                'admin_email_address' => $data['email']
-            ];
-        }
-
-        if (!MailBox::first()) {
-            $data['is_default'] = 'yes';
-        }
-
-        return MailBox::create($data);
-    }
-
-
-    /**
-     * @param array $data
-     * @param int $mailBoxId
-     * @return object $mailbox
-     */
-    public function updateMailBox ($data, $mailBoxId )
-    {
-
-        $mailbox = MailBox::findOrFail($mailBoxId);
-
-        if ($data['box_type'] == 'email' && empty($data['mapped_email'])) {
-            throw new \Exception('Mapped Email Address is required');
-        }
-
-        $mailbox->fill($data);
-        $mailbox->save();
-
-        return $mailbox;
-    }
 }

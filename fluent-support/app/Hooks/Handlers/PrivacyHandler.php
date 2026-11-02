@@ -312,8 +312,9 @@ class PrivacyHandler
         }
 
         $tickets = Ticket::where('customer_id', $customer->id)->get();
+        $ticketService = new \FluentSupport\App\Services\Tickets\TicketService();
         foreach ($tickets as $ticket) {
-            $ticket->deleteTicket();
+            $ticketService->deleteTicket($ticket);
         }
 
         $customer->delete();

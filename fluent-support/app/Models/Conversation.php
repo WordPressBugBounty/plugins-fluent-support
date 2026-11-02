@@ -5,6 +5,11 @@ namespace FluentSupport\App\Models;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Support\Arr;
 
+/**
+ * Column set outside $fillable:
+ *
+ * @property string $content_hash md5 of content.
+ */
 class Conversation extends Model
 {
     protected $table = 'fs_conversations';

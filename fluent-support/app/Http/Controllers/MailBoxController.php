@@ -2,251 +2,274 @@
 
 namespace FluentSupport\App\Http\Controllers;
 
+use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Models\MailBox;
+use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Services\EmailNotification\Settings;
-use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\MailerInbox\MailBoxService;
+use FluentSupport\App\Services\Tickets\TicketQuery;
 use FluentSupport\Framework\Http\Request\Request;
+use FluentSupport\Framework\Support\Arr;
 
+/**
+ * Mailboxes (business inboxes) on the settings screens: the list, one
+ * mailbox, create, update, the default, delete, the email templates of a
+ * mailbox, and moving tickets between mailboxes.
+ */
 class MailBoxController extends Controller
 {
     /**
-     * @param MailBoxService $mailboxService
-     * @return array
+     * Every mailbox with its ticket count.
      */
-    public function index(MailBoxService $mailboxService)
+    public function index()
     {
-        return $mailboxService->getMailBoxes();
+        $counts = Ticket::groupBy('mailbox_id')->selectRaw('mailbox_id, COUNT(*) AS total')->pluck('total', 'mailbox_id')->all();
+
+        $mailboxes = MailBox::all();
+        foreach ($mailboxes as $mailbox) {
+            $mailbox->tickets_count = (int) ($counts[$mailbox->id] ?? 0);
+        }
+
+        return ['mailboxes' => $mailboxes];
+    }
+
+    public function get($id)
+    {
+        return ['mailbox' => $this->find($id)];
     }
 
     /**
-     * @param MailBox $mailBox
-     * @param int $id
-     * @return mixed
+     * A web mailbox notifies its own address; an email (piped) mailbox gets its
+     * admin address once piping is set up. The first mailbox is the default.
      */
-    public function get( MailBox $mailBox, $id )
+    public function save(Request $request)
     {
-        return [
-            'mailbox' => $mailBox->getMailBox( $id )
-        ];
-
-    }
-
-
-    /**
-     * @param Request $request
-     * @param MailBox $mailBox
-     * @return array
-     * @throws \FluentSupport\Framework\Validator\ValidationException
-     */
-    public function save(Request $request, MailBox $mailBox)
-    {
-        $data = wp_unslash( $request->get('business', null) );
-        $data = $this->sanitizeMailboxData($data);
-
-        $this->validate($data, [
-            'name' => 'required',
-            'email' => 'required'
-        ]);
+        $data = $this->mailboxData($request);
+        $data['settings'] = ['admin_email_address' => $data['box_type'] === 'email' ? '' : $data['email']];
+        if (!MailBox::first()) {
+            $data['is_default'] = 'yes';
+        }
 
         return [
             'message' => __('Mailbox has been created successfully', 'fluent-support'),
-            'mailbox' => $mailBox->createMailBox( $data )
+            'mailbox' => MailBox::create($data)
         ];
     }
 
-    /**
-     * @param Request $request
-     * @param MailBox $mailBox
-     * @param int $id
-     * @return array
-     * @throws \Exception
-     */
-    public function update(Request $request, MailBox $mailBox, $id)
+    public function update(Request $request, $id)
     {
-        try{
-            $data = wp_unslash( $request->get('business', null) );
-            $data = $this->sanitizeMailboxData($data);
+        $mailbox = $this->find($id);
+        $data = $this->mailboxData($request);
 
-            $this->validate($data, [
-                'name' => 'required',
-                'email' => 'required'
-            ]);
-
-            return [
-                'message' => __( 'Mailbox has been saved', 'fluent-support' ),
-                'mailbox' => $mailBox->updateMailBox( $data, $id )
-            ];
-        }catch (\Exception $e){
-            return [
-                'message' => Helper::getSafeErrorMessage($e),
-            ];
+        if ($data['box_type'] === 'email' && empty($data['mapped_email'])) {
+            throw ApiException::invalid(__('Mapped Email Address is required', 'fluent-support'));
         }
-    }
 
-    /**
-     * Tickets move to the mailbox given by fallback_id.
-     *
-     * @param Request $request
-     * @param MailBoxService $mailBoxService
-     * @param int $id
-     * @throws \Exception
-     * @return array
-     */
-    public function delete(Request $request, MailBoxService $mailBoxService, $id)
-    {
-        try {
-            return $mailBoxService->deleteMailBox( $id, $request->getSafe('fallback_id', 'intval') );
-        } catch (\Exception $e) {
-            return [
-                'message' => Helper::getSafeErrorMessage($e),
-            ];
-        }
-    }
-
-
-    /**
-     * @param Request $request
-     * @param MailBoxService $mailBoxService
-     * @param int $id
-     * @throws \Exception
-     * @return array
-     */
-    public function moveTickets(Request $request, MailBoxService $mailBoxService, $id)
-    {
-        try {
-            $data = $request->only(['ticket_ids', 'new_box_id', 'move_type']);
-
-            // Current-user mailbox access. Checked here rather than inside
-            // MailBoxService::moveTickets(), which is also called by Pro
-            // workflows and MCP on behalf of an automation/agent-tool call
-            // that isn't the logged-in browser session.
-            $restrictedForCurrentUser = array_map('intval', PermissionManager::getRestrictedMailboxIds());
-            if (in_array((int) $data['new_box_id'], $restrictedForCurrentUser, true)) {
-                return $this->sendError(__('You do not have access to the specified mailbox', 'fluent-support'));
-            }
-
-            return $mailBoxService->moveTickets( $data, $id );
-        } catch (\Exception $e) {
-            return $this->sendError(Helper::getSafeErrorMessage($e));
-        }
-    }
-
-    /**
-     * @param Request $request
-     * @param Settings $settings
-     * @param int $id
-     * @return array
-     */
-    public function getEmailSettings(Request $request, Settings $settings, $id)
-    {
-        $box = MailBox::findOrFail($id);
-        $emailType = $request->getSafe('email_type', 'sanitize_text_field');
+        $mailbox->fill($data);
+        $mailbox->save();
 
         return [
-            'email_settings' => $settings->getBoxEmailSettings($box, $emailType)
+            'message' => __('Mailbox has been saved', 'fluent-support'),
+            'mailbox' => $mailbox
         ];
     }
 
     /**
-     * @param MailBoxService $mailBoxService
-     * @param int $id
-     * @return array
+     * Deletes the mailbox. Its tickets and the default flag move to fallback_id;
+     * its email templates go with it.
      */
-    public function getEmailsSetups( MailBoxService $mailBoxService, $id )
+    public function delete(Request $request, $id)
     {
-       return $mailBoxService->getEmailsSetups($id);
-    }
-
-    /**
-     * @param Request $request
-     * @param MailBoxService $mailBoxService
-     * @param int $id
-     * @return array
-     * @throws \FluentSupport\Framework\Validator\ValidationException
-     */
-    public function saveEmailSettings( Request $request, MailBoxService $mailBoxService, $id )
-    {
-        $data = wp_unslash($request->get('email_settings', null));
-        $data = is_array($data) ? [
-            'key'              => isset($data['key']) ? sanitize_key($data['key']) : '',
-            'title'            => isset($data['title']) ? sanitize_text_field($data['title']) : '',
-            'email_subject'    => isset($data['email_subject']) ? sanitize_text_field($data['email_subject']) : '',
-            'email_body'       => isset($data['email_body']) ? wp_kses_post($data['email_body']) : '',
-            'status'           => isset($data['status']) ? sanitize_text_field($data['status']) : '',
-            'can_edit_subject' => isset($data['can_edit_subject']) ? sanitize_text_field($data['can_edit_subject']) : '',
-            'send_attachments' => isset($data['send_attachments']) ? sanitize_text_field($data['send_attachments']) : '',
-        ] : [];
-
-        $emailType = $request->getSafe('email_type', 'sanitize_text_field');
-
-        $this->validate($data, [
-            'email_subject' => 'required',
-            'email_body' => 'required'
-        ]);
-
-        return $mailBoxService->saveEmailSettings( $emailType, $id, $data );
-    }
-
-    /**
-     * @param MailBoxService $mailBoxService
-     * @param int $id
-     * @return array
-     */
-    public function setAsDefault( MailBoxService $mailBoxService, $id )
-    {
-        return $mailBoxService->setAsDefault( $id );
-    }
-
-    /**
-     * @param Request $request
-     * @param MailBoxService $mailBoxService
-     * @param int $id
-     * @return array
-     */
-    public function getTickets(Request $request, MailBoxService $mailBoxService, $id)
-    {
-        $filters = $request->get('filters', null);
-        $filters = is_array($filters) ? [
-            'status_type'  => isset($filters['status_type']) ? sanitize_text_field($filters['status_type']) : '',
-            'customer_id'  => isset($filters['customer_id']) ? intval($filters['customer_id']) : 0,
-            'product_id'   => isset($filters['product_id']) ? intval($filters['product_id']) : 0,
-            'mailbox_id'   => isset($filters['mailbox_id']) ? intval($filters['mailbox_id']) : 0,
-            'ticket_title' => isset($filters['ticket_title']) ? sanitize_text_field($filters['ticket_title']) : '',
-            'notes'        => isset($filters['notes']) ? sanitize_text_field($filters['notes']) : '',
-        ] : [];
-
-        return $mailBoxService->getTickets( $filters, $id );
-    }
-
-    /**
-     * @param mixed $data
-     * @return array
-     */
-    private function sanitizeMailboxData($data)
-    {
-        if (!is_array($data)) {
-            return [];
+        $box = $this->find($id);
+        $fallback = MailBox::find($request->getSafe('fallback_id', 'intval'));
+        if (!$fallback || (int) $fallback->id === (int) $box->id) {
+            throw ApiException::invalid(__('Fallback Box cannot be the same as MailBox ID', 'fluent-support'));
         }
 
-        $sanitized = [
-            'name'         => isset($data['name']) ? sanitize_text_field($data['name']) : '',
-            'email'        => isset($data['email']) ? sanitize_email($data['email']) : '',
-            'box_type'     => isset($data['box_type']) ? sanitize_key($data['box_type']) : '',
-            'mapped_email' => isset($data['mapped_email']) ? sanitize_email($data['mapped_email']) : '',
-            'email_footer' => isset($data['email_footer']) ? wp_kses_post($data['email_footer']) : '',
-            'is_default'   => isset($data['is_default']) ? sanitize_text_field($data['is_default']) : 'no',
-        ];
+        if ($box->is_default === 'yes') {
+            $fallback->is_default = 'yes';
+            $fallback->save();
+        }
 
-        if (isset($data['settings']) && is_array($data['settings'])) {
-            $sanitized['settings'] = map_deep($data['settings'], 'sanitize_text_field');
-            // Re-sanitize as an email, not plain text.
-            if (isset($data['settings']['admin_email_address'])) {
-                $sanitized['settings']['admin_email_address'] = sanitize_email($data['settings']['admin_email_address']);
+        /*
+         * Fires before a mailbox is deleted.
+         *
+         * @since v1.0.0
+         * @param object $box         Mailbox
+         * @param object $fallbackBox Fallback mailbox
+         */
+        do_action('fluent_support/before_delete_email_box', $box, $fallback);
+
+        $box->deleteAllMeta();
+        $box->delete();
+        // Not a move: fluent_support/mailbox_deleted is the event for this.
+        Ticket::where('mailbox_id', $box->id)->update(['mailbox_id' => $fallback->id]);
+
+        /*
+         * Fires after a mailbox is deleted.
+         *
+         * @since v1.0.0
+         * @param integer $mailBoxId
+         * @param object  $fallbackBox Fallback mailbox
+         */
+        do_action('fluent_support/mailbox_deleted', (int) $box->id, $fallback);
+
+        return ['message' => __('Selected Business has been deleted', 'fluent-support')];
+    }
+
+    public function setAsDefault($id)
+    {
+        $box = $this->find($id);
+        MailBox::where('id', '!=', $box->id)->update(['is_default' => 'no']);
+        $box->is_default = 'yes';
+        $box->save();
+
+        return ['message' => __('Selected Business has been set as default', 'fluent-support')];
+    }
+
+    /**
+     * Moves tickets out of this mailbox; the current user may not move them into
+     * a mailbox they are restricted from.
+     */
+    public function moveTickets(Request $request, $id)
+    {
+        $data = $request->only(['ticket_ids', 'new_box_id', 'move_type']);
+
+        if (in_array((int) Arr::get($data, 'new_box_id'), array_map('intval', PermissionManager::getRestrictedMailboxIds()), true)) {
+            throw ApiException::invalid(__('You do not have access to the specified mailbox', 'fluent-support'));
+        }
+
+        return (new MailBoxService())->moveTickets($data, $id);
+    }
+
+    /**
+     * The mailbox's tickets for the move screen: customer, product and title filters.
+     */
+    public function getTickets(Request $request, $id)
+    {
+        $box = $this->find($id);
+        $filters = (array) $request->get('filters', []);
+
+        // Empty filters are left out: a 0 would match "no product".
+        $query = (new TicketQuery(array_filter([
+            'mailbox_id'  => (int) $box->id,
+            'customer_id' => (int) Arr::get($filters, 'customer_id'),
+            'product_id'  => (int) Arr::get($filters, 'product_id'),
+        ])))->query()->with([
+            'customer'         => fn($query) => $query->select(['first_name', 'last_name', 'email', 'id', 'avatar']),
+            'agent'            => fn($query) => $query->select(['first_name', 'last_name', 'id']),
+            'product',
+            'tags',
+            'preview_response' => fn($query) => $query->latest('id'),
+        ]);
+
+        $title = sanitize_text_field(Arr::get($filters, 'ticket_title', ''));
+        if ($title !== '') {
+            $query->where('title', 'LIKE', '%' . $GLOBALS['wpdb']->esc_like($title) . '%');
+        }
+
+        return ['tickets' => $query->paginate()];
+    }
+
+    /**
+     * Every email template of the mailbox, and their keys.
+     */
+    public function getEmailsSetups($id)
+    {
+        $box = $this->find($id);
+        $settings = new Settings();
+        $keys = $settings->getEmailSettingsKeys();
+
+        return [
+            'email_configs' => array_map(fn($key) => $settings->getBoxEmailSettings($box, $key), $keys),
+            'email_keys'    => $keys
+        ];
+    }
+
+    public function getEmailSettings(Request $request, $id)
+    {
+        return [
+            'email_settings' => (new Settings())->getBoxEmailSettings($this->find($id), $this->emailType($request))
+        ];
+    }
+
+    /**
+     * Saves one email template. Subject and body are required.
+     */
+    public function saveEmailSettings(Request $request, $id)
+    {
+        $box = $this->find($id);
+        $emailType = $this->emailType($request);
+        $input = (array) $request->get('email_settings', []);
+
+        $data = [
+            'key'              => sanitize_key(Arr::get($input, 'key', '')),
+            'title'            => sanitize_text_field(Arr::get($input, 'title', '')),
+            'email_subject'    => sanitize_text_field(Arr::get($input, 'email_subject', '')),
+            'email_body'       => wp_kses_post(Arr::get($input, 'email_body', '')),
+            'status'           => sanitize_text_field(Arr::get($input, 'status', '')),
+            'can_edit_subject' => sanitize_text_field(Arr::get($input, 'can_edit_subject', '')),
+            'send_attachments' => sanitize_text_field(Arr::get($input, 'send_attachments', '')),
+        ];
+        if ($data['email_subject'] === '' || $data['email_body'] === '') {
+            throw ApiException::invalid(__('The email subject and body are required.', 'fluent-support'));
+        }
+
+        (new Settings())->saveBoxEmailSettings($box, $emailType, $data);
+
+        return ['message' => __('Settings has been updated', 'fluent-support')];
+    }
+
+    private function find($id)
+    {
+        $box = MailBox::find((int) $id);
+        if (!$box) {
+            throw ApiException::notFound();
+        }
+
+        return $box;
+    }
+
+    /**
+     * A known email template key (fluent_support/email_setting_keys).
+     */
+    private function emailType(Request $request)
+    {
+        $emailType = $request->getSafe('email_type', 'sanitize_text_field');
+        if (!in_array($emailType, (new Settings())->getEmailSettingsKeys(), true)) {
+            throw ApiException::invalid(__('Unknown email type.', 'fluent-support'));
+        }
+
+        return $emailType;
+    }
+
+    /**
+     * The mailbox fields from the request's business; name and email are required.
+     */
+    private function mailboxData(Request $request)
+    {
+        $input = (array) $request->get('business', []);
+
+        $data = [
+            'name'         => sanitize_text_field(Arr::get($input, 'name', '')),
+            'email'        => sanitize_email(Arr::get($input, 'email', '')),
+            'box_type'     => sanitize_key(Arr::get($input, 'box_type', '')),
+            'mapped_email' => sanitize_email(Arr::get($input, 'mapped_email', '')),
+            'email_footer' => wp_kses_post(Arr::get($input, 'email_footer', '')),
+            'is_default'   => Arr::get($input, 'is_default') === 'yes' ? 'yes' : 'no',
+        ];
+        if (isset($input['settings']) && is_array($input['settings'])) {
+            $data['settings'] = map_deep($input['settings'], 'sanitize_text_field');
+            if (isset($input['settings']['admin_email_address'])) {
+                $data['settings']['admin_email_address'] = sanitize_email($input['settings']['admin_email_address']);
             }
         }
 
-        return $sanitized;
+        if ($data['name'] === '' || $data['email'] === '') {
+            throw ApiException::invalid(__('The name and email are required.', 'fluent-support'));
+        }
+
+        return $data;
     }
 }

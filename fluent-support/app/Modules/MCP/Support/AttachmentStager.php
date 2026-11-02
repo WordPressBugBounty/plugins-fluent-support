@@ -80,7 +80,7 @@ class AttachmentStager
                 );
             }
 
-            $type = wp_check_filetype($name);
+            $type = wp_check_filetype($name, FileSystem::ticketMimeTypes());
             if (!$type['type'] || !in_array($type['type'], $accepted, true)) {
                 return MCPHelper::error(
                     'file_type_not_allowed',
@@ -105,8 +105,11 @@ class AttachmentStager
                 return MCPHelper::error('upload_failed', __('Could not store the attachment. Try again.', 'fluent-support'), ['retryable' => true]);
             }
 
-            // The extension passed above; the content must match it too.
+            // The extension passed above; the content must match it too. Core checks the
+            // result against get_allowed_mime_types(), so the plugin's types apply here too.
+            add_filter('upload_mimes', [FileSystem::class, 'allowTicketMimes']);
             $real = wp_check_filetype_and_ext($put['file'], $name);
+            remove_filter('upload_mimes', [FileSystem::class, 'allowTicketMimes']);
             if (empty($real['type']) || !in_array($real['type'], $accepted, true)) {
                 wp_delete_file($put['file']);
                 self::discard($written);
@@ -157,7 +160,7 @@ class AttachmentStager
     {
         $accepted = Helper::ticketAcceptedFileMiles();
 
-        return $accepted ?: array_values(get_allowed_mime_types());
+        return $accepted ?: array_values(FileSystem::ticketMimeTypes());
     }
 
     /**
@@ -171,7 +174,7 @@ class AttachmentStager
         $accepted   = self::acceptedMimes();
         $extensions = [];
 
-        foreach (get_allowed_mime_types() as $pattern => $mime) {
+        foreach (FileSystem::ticketMimeTypes() as $pattern => $mime) {
             if (in_array($mime, $accepted, true)) {
                 foreach (explode('|', $pattern) as $extension) {
                     $extensions[] = $extension;

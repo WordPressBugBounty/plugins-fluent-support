@@ -371,15 +371,14 @@ class ResponseTools
      */
     private static function mentionReport($content)
     {
-        $ids = (new \FluentSupport\App\Services\Notifications\MentionParser())->extractMentionIds($content);
+        $ids = \FluentSupport\App\Modules\Notifications\NotificationService::mentionedAgentIds($content);
         if (!$ids) {
             return null;
         }
 
         $agents = \FluentSupport\App\Models\Agent::whereIn('id', $ids)->get(['id', 'first_name', 'last_name'])->keyBy('id');
-        $settings = new \FluentSupport\App\Services\Notifications\NotificationSettings();
-        $notifies = $settings->isEnabled()
-            && $settings->isEventEnabled(\FluentSupport\App\Services\Notifications\NotificationEventMap::AGENT_MENTIONED);
+        $notifies = \FluentSupport\App\Modules\Notifications\NotificationService::isEnabled()
+            && \FluentSupport\App\Modules\Notifications\NotificationService::isEventEnabled(\FluentSupport\App\Modules\Notifications\NotificationService::AGENT_MENTIONED);
 
         return [
             'agents'   => array_map(function ($id) use ($agents) {
@@ -452,8 +451,7 @@ class ResponseTools
             return MCPHelper::error('invalid_param', __('content is required', 'fluent-support'), ['fields' => ['content']]);
         }
 
-        $row->content = self::parseSmartcodes($content, $ticket);
-        $row->save();
+        $row = (new ResponseService())->update($row, self::parseSmartcodes($content, $ticket), MCPHelper::resolveAgent());
 
         $summary = $row->conversation_type === 'draft_response'
             /* translators: %d is the ticket ID */
@@ -484,8 +482,7 @@ class ResponseTools
         }
 
         $deleted = ['id' => $row->id, 'type' => $row->conversation_type];
-        $row->delete();
-        $row->ccinfo()->delete();
+        (new ResponseService())->delete($row, MCPHelper::resolveAgent());
 
         return MCPHelper::envelope(
             /* translators: %d is the ticket ID */

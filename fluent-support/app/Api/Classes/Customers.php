@@ -2,7 +2,7 @@
 
 namespace FluentSupport\App\Api\Classes;
 
-use FluentSupport\App\Http\Controllers\AuthController;
+use FluentSupport\App\Modules\Auth\AuthService;
 use FluentSupport\App\Models\Customer;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Services\Tickets\TicketService;
@@ -90,9 +90,7 @@ class Customers
         }
 
         if (!username_exists($data['username'])) {
-            $authController = new AuthController();
-            $createdUser = $authController->createUser($data);
-            $updateCreatedUser = $authController->maybeUpdateUser($createdUser, $data);
+            $createdUser = AuthService::createUser($data);
             if ($createdUser) {
                 $data['user_id'] = $createdUser;
                 return Customer::create($data);

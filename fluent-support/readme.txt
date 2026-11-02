@@ -3,7 +3,7 @@ Contributors: techjewel, wpmanageninja, adreastrian
 Tags: wordpress support ticket, Support Ticket, support plugin, helpdesk, customer support plugin
 Requires at least: 5.6
 Tested up to: 7.1
-Stable tag: 2.4.7
+Stable tag: 2.5.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -286,6 +286,22 @@ No external connections are established, and all processing occurs within your o
 9. All Customers
 
 == Changelog ==
+= 2.5.0 (Date: November 2, 2026) =
+* Added: Scheduled Replies (Pro) — send later, then edit, send now or cancel
+* Added: System Admin Tools — Cron Job Monitor, Database Health and Data Cleanup
+* Added: Workflow editor shows each workflow as a flow of steps, with a run log (Pro)
+* Added: Site admins can edit customer messages to remove sensitive data
+* Added: Text/Markdown (.txt, .md) attachments
+* Improved: Email replies keep the ticket status, like portal replies (Pro)
+* Fixed: Report charts dropped the last day, and some counts were off
+* Fixed: Help Scout, Freshdesk and Zendesk migrations shifted afternoon times by 12 hours
+* Fixed: Timesheet filters and mailbox restrictions (Pro)
+* Fixed: Several workflow conditions and actions (Pro)
+* Fixed: Bulk replies lost formatting and links
+* Fixed: Emailed replies with only an attachment were rejected (Pro)
+* Fixed: UI and Dark Mode issues
+* Fixed: Security through ongoing audits and hardening.
+
 = 2.4.7 (Date: October 23, 2026) =
 * Added: Ticket list sidebar views with live counts (My Work, Needs Attention, Priority, Status, Saved Filters, Tags)
 * Added: Redesigned Customers list and profile with smart search, sorting and bulk block/unblock
@@ -299,6 +315,8 @@ No external connections are established, and all processing occurs within your o
 * Improved: AI reply drafts are shorter and in the customer's language (Pro)
 * Fixed: Piped emails showing raw HTML or entity text for some characters (Pro)
 * Fixed: Reply editor issues with saved drafts
+* Fixed: Wide images in a ticket getting cut off
+* Note: The Customer Portal ticket list is now a plain list (`.fs_ticket_list`, `.fs_ticket_item`) instead of a table, and the logout menu is a button. If your theme or custom CSS styled the old table markup, please review it
 * Note: Dropbox users may need to reconnect once to grant the new read permission (Pro)
 
 = 2.4.5 (Date: October 09, 2026) =

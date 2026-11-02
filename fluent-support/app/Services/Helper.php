@@ -148,7 +148,7 @@ class Helper
             $mimes = array_merge($mimes, $mimesGroup['mimes']);
         }
 
-        return apply_filters('fluent_support/accepted_ticket_mimes', $mimes);
+        return apply_filters('fluent_support/accepted_ticket_mimes', array_values(array_unique($mimes)));
     }
 
     public static function getAcceptedMimeHeadings()
@@ -200,7 +200,6 @@ class Helper
                     'application/csv',
                     'application/txt',
                     'text/csv',
-                    'text/plain',
                     'text/comma-separated-values',
                     'text/anytext',
                 ]
@@ -229,13 +228,24 @@ class Helper
                     'application/json',
                     'application/jsonml+json'
                 ]
+            ],
+            // Uploads of .md are stored as text/plain (see FileSystem::allowTicketMimes); the
+            // markdown types are what mail clients declare on an emailed .md attachment.
+            'text'      => [
+                'title' => __('Text/Markdown', 'fluent-support'),
+                'mimes' => [
+                    'text/plain',
+                    'text/markdown',
+                    'text/x-markdown'
+                ]
             ]
         ]);
     }
 
     /**
      * @param string $key
-     * @param mixed $default Returned when the option is missing or empty.
+     * @param mixed $default Returned when the option is missing, corrupt, or not an
+     *                       array while $default is one. A stored "0", "" or [] is returned.
      * @return mixed|string
      */
     public static function getOption($key, $default = '')
@@ -244,14 +254,23 @@ class Helper
             ->where('key', $key)
             ->first();
 
-        if ($data) {
-            $value = static::safeUnserialize($data->value);
-            if ($value) {
-                return $value;
-            }
+        if (!$data) {
+            return $default;
         }
 
-        return $default;
+        $value = static::safeUnserialize($data->value);
+
+        // A corrupt serialized row unserializes to false; b:0; is a stored false.
+        if ($value === false && $data->value !== 'b:0;') {
+            return $default;
+        }
+
+        // Callers that pass an array default read keys from the result.
+        if (is_array($default) && !is_array($value)) {
+            return $default;
+        }
+
+        return $value;
     }
 
     /**
@@ -717,7 +736,7 @@ class Helper
     {
         if (get_current_user_id()) {
             // user_id is not unique, so order by id to pick the same record as
-            // getCurrentPerson() and Customer::getCustomerFromData().
+            // getCurrentPerson() and CustomerService::find().
             return Customer::where('user_id', get_current_user_id())
                 ->orderBy('id', 'ASC')
                 ->first();
@@ -853,21 +872,6 @@ class Helper
         return !empty($settings['api_key']);
     }
 
-    public static function fluentBotIntegrationStatus()
-    {
-        // saveFluentBotSettings() doesn't prune old rows, so read the newest one.
-        $meta = Meta::where([
-            'object_type' => 'fluent_bot_settings',
-            'object_id'   => 1,
-            'key'         => '_fs_fluent_bot_config'
-        ])->orderByDesc('id')->first();
-
-        $settings = static::safeUnserialize($meta ? $meta->value : null);
-
-        return isset($settings['isEnabled']) && filter_var($settings['isEnabled'], FILTER_VALIDATE_BOOLEAN);
-    }
-
-
     public static function showTicketSummaryAdminBar()
     {
         $data = self::getOption('global_business_settings');
@@ -930,7 +934,7 @@ class Helper
     {
         if (defined('FLUENT_AUTH_PLUGIN_PATH')) {
             $settings = \FluentAuth\App\Helpers\Helper::getAuthFormsSettings();
-            if ($settings['enabled'] == 'yes' || FluentAuthBridge::shouldAdopt()) {
+            if ($settings['enabled'] == 'yes' || \FluentSupport\App\Modules\Auth\FluentAuthBridge::shouldAdopt()) {
                 return 'fluent_auth';
             }
         }
@@ -1319,6 +1323,24 @@ class Helper
                     [
                         'title'      => __('MCP for AI Agents', 'fluent-support'),
                         'route_name' => 'mcp_settings',
+                    ],
+                ],
+            ],
+            [
+                'title'    => __('System Admin Tools', 'fluent-support'),
+                'icon'     => 'systemTools',
+                'children' => [
+                    [
+                        'title'      => __('Cron Job Monitor', 'fluent-support'),
+                        'route_name' => 'cron_monitor',
+                    ],
+                    [
+                        'title'      => __('Database Health', 'fluent-support'),
+                        'route_name' => 'database_health',
+                    ],
+                    [
+                        'title'      => __('Data Cleanup', 'fluent-support'),
+                        'route_name' => 'data_cleanup',
                     ],
                 ],
             ],

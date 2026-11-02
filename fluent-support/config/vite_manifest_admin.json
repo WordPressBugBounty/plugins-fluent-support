@@ -55,6 +55,14 @@
       "_app.js"
     ]
   },
+  "__ScheduledReplyBadge.js": {
+    "file": "admin/js/_ScheduledReplyBadge.js",
+    "name": "_ScheduledReplyBadge",
+    "imports": [
+      "_app.js",
+      "_NarrowPromo.js"
+    ]
+  },
   "__StructuredWidget.js": {
     "file": "admin/js/_StructuredWidget.js",
     "name": "_StructuredWidget",
@@ -65,13 +73,6 @@
   "__Tags.js": {
     "file": "admin/js/_Tags.js",
     "name": "_Tags",
-    "imports": [
-      "_app.js"
-    ]
-  },
-  "_agentGroupHelper.js": {
-    "file": "admin/js/agentGroupHelper.js",
-    "name": "agentGroupHelper",
     "imports": [
       "_app.js"
     ]
@@ -117,8 +118,10 @@
       "resources/admin/Modules/Settings/TicketImporter/HelpScout/HelpScoutAuthorization.vue",
       "resources/admin/Modules/Settings/IntegrationStatuses.vue",
       "resources/admin/Modules/Settings/AIIntegration.vue",
-      "resources/admin/Modules/Settings/FluentBotIntegration.vue",
-      "resources/admin/Modules/Settings/McpIntegration.vue"
+      "resources/admin/Modules/Settings/McpIntegration.vue",
+      "resources/admin/Modules/Settings/SystemTools/CronMonitor.vue",
+      "resources/admin/Modules/Settings/SystemTools/DatabaseHealth.vue",
+      "resources/admin/Modules/Settings/SystemTools/DataCleanup.vue"
     ]
   },
   "_customerPermissions.js": {
@@ -344,16 +347,6 @@
       "_app.js"
     ]
   },
-  "resources/admin/Modules/Settings/FluentBotIntegration.vue": {
-    "file": "admin/js/Modules/Settings/FluentBotIntegration.js",
-    "name": "FluentBotIntegration",
-    "src": "resources/admin/Modules/Settings/FluentBotIntegration.vue",
-    "isDynamicEntry": true,
-    "imports": [
-      "_app.js",
-      "_vuedraggable.umd.js"
-    ]
-  },
   "resources/admin/Modules/Settings/FluentCRMIntegration.vue": {
     "file": "admin/js/Modules/Settings/FluentCRMIntegration.js",
     "name": "FluentCRMIntegration",
@@ -464,6 +457,33 @@
       "_TableSkeleton.js"
     ]
   },
+  "resources/admin/Modules/Settings/SystemTools/CronMonitor.vue": {
+    "file": "admin/js/Modules/Settings/SystemTools/CronMonitor.js",
+    "name": "CronMonitor",
+    "src": "resources/admin/Modules/Settings/SystemTools/CronMonitor.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "_app.js"
+    ]
+  },
+  "resources/admin/Modules/Settings/SystemTools/DataCleanup.vue": {
+    "file": "admin/js/Modules/Settings/SystemTools/DataCleanup.js",
+    "name": "DataCleanup",
+    "src": "resources/admin/Modules/Settings/SystemTools/DataCleanup.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "_app.js"
+    ]
+  },
+  "resources/admin/Modules/Settings/SystemTools/DatabaseHealth.vue": {
+    "file": "admin/js/Modules/Settings/SystemTools/DatabaseHealth.js",
+    "name": "DatabaseHealth",
+    "src": "resources/admin/Modules/Settings/SystemTools/DatabaseHealth.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "_app.js"
+    ]
+  },
   "resources/admin/Modules/Settings/TicketFormConfig.vue": {
     "file": "admin/js/Modules/Settings/TicketFormConfig.js",
     "name": "TicketFormConfig",
@@ -513,12 +533,12 @@
     "imports": [
       "_app.js",
       "_RemoteSelector.js",
-      "_agentGroupHelper.js",
-      "__Tags.js",
+      "__ScheduledReplyBadge.js",
       "_shortcuts.js",
-      "_Modal.js",
       "_ProShowcase.js",
-      "_TableSkeleton.js"
+      "__Tags.js",
+      "_TableSkeleton.js",
+      "_NarrowPromo.js"
     ]
   },
   "resources/admin/Modules/Tickets/TicketsView.vue": {
@@ -538,13 +558,14 @@
     "isDynamicEntry": true,
     "imports": [
       "_app.js",
-      "_agentGroupHelper.js",
+      "_shortcuts.js",
+      "__ScheduledReplyBadge.js",
       "__CustomerForm.js",
       "_RemoteSelector.js",
       "__StructuredWidget.js",
       "__Tags.js",
-      "_shortcuts.js",
-      "_TableSkeleton.js"
+      "_TableSkeleton.js",
+      "_NarrowPromo.js"
     ]
   },
   "resources/admin/Modules/Workflows/AllWorkflows.vue": {
