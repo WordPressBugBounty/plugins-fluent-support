@@ -30,7 +30,7 @@ $router->prefix('customer-portal')->withPolicy(PortalPolicy::class)->group(funct
     $router->post('tickets/{ticket_id}/agent-feedback', [PortalController::class, 'rate'])->int('ticket_id');
 
     // Customers, remote portals and signed links upload here.
-    $router->post('ticket_file_upload', [UploaderController::class, 'uploadTicketFiles']);
+    $router->post('ticket_file_upload', [UploaderController::class, 'uploadPortalTicketFiles']);
 });
 
 // The same policy outside the prefix: agents upload from the admin editor here,

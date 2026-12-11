@@ -2,6 +2,10 @@
 
 namespace FluentSupport\App\Modules\Agents;
 
+// Exception messages in this file reach the client as JSON through the framework error handler and are
+// never echoed as HTML. The admin and portal show them as plain text, so escaping would print entities.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Http\Controllers\Controller;
 use FluentSupport\App\Models\Agent;
@@ -15,6 +19,7 @@ use FluentSupport\App\Models\TagPivot;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Services\AvatarUploder;
+use FluentSupport\App\Services\EmailClaimService;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\Framework\Http\Request\Request;
@@ -97,6 +102,7 @@ class AgentController extends Controller
         if (!$user) {
             throw ApiException::invalid(__('Sorry, Connected user could not be found with the provided email address', 'fluent-support'));
         }
+        $this->ensureEmailVerified($user);
         if (Person::where('email', $email)->exists()) {
             throw ApiException::invalid(__('Sorry, Another agent/person exist with the same email address. Please use a different email address', 'fluent-support'));
         }
@@ -132,6 +138,9 @@ class AgentController extends Controller
 
         if (!$user) {
             throw ApiException::invalid(__('Sorry, Connected user could not be found with the provided email address', 'fluent-support'));
+        }
+        if (!$agent->user_id) {
+            $this->ensureEmailVerified($user);
         }
 
         Agent::where('id', $agent->id)->update(['user_id' => $user->ID, 'email' => $user->user_email] + $this->names($request));
@@ -204,6 +213,16 @@ class AgentController extends Controller
         }
 
         return $agent;
+    }
+
+    /**
+     * An account that set its email itself may not take an agent record by it.
+     */
+    private function ensureEmailVerified(\WP_User $user)
+    {
+        if (EmailClaimService::isUnverified($user->ID)) {
+            throw ApiException::invalid(__('This user has not verified their email address yet. They can verify it from the customer portal or by resetting their password.', 'fluent-support'));
+        }
     }
 
     /**

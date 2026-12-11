@@ -2,7 +2,9 @@
 
 namespace FluentSupport\App\Http\Controllers;
 
+use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Models\Attachment;
+use FluentSupport\App\Models\Customer;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Modules\CustomerPortal\PortalService;
@@ -36,6 +38,17 @@ class UploaderController extends Controller
      */
     public function uploadTicketFiles(Request $request)
     {
+        return $this->upload($request, false);
+    }
+
+    // The portal's route: an agent there uploads as their customer record, as when replying.
+    public function uploadPortalTicketFiles(Request $request)
+    {
+        return $this->upload($request, true);
+    }
+
+    private function upload(Request $request, $fromPortal)
+    {
         $settings = (new Settings())->globalBusinessSettings();
         $maxFileSize = floatval($settings['max_file_size']);
         $maxFileUpload = intval($settings['max_file_upload']);
@@ -50,8 +63,9 @@ class UploaderController extends Controller
         }
 
         $onBehalf = PortalService::sanitizeOnBehalf($request->get('on_behalf', []));
+        $asPortalCustomer = $fromPortal && !$onBehalf;
 
-        if ($onBehalf) {
+        if ($onBehalf || $asPortalCustomer) {
             try {
                 list($ticketId, $person) = $this->resolveOnBehalfUploader($onBehalf, $request);
             } catch (\Exception $e) {
@@ -68,7 +82,7 @@ class UploaderController extends Controller
             return $permissionError;
         }
 
-        if ($accessError = $this->checkTicketAccess($ticketId)) {
+        if (!$asPortalCustomer && ($accessError = $this->checkTicketAccess($ticketId))) {
             return $accessError;
         }
 
@@ -131,7 +145,11 @@ class UploaderController extends Controller
 
         $ticket = Ticket::find($ticketId);
 
-        if (!$ticket || !PermissionManager::canAccessTicket($ticket)) {
+        if (!$ticket) {
+            throw ApiException::ticketNotFound();
+        }
+
+        if (!PermissionManager::canAccessTicket($ticket)) {
             return $this->sendError([
                 'message' => __('You do not have permission to upload a file to this ticket', 'fluent-support'),
             ], 403);
@@ -191,7 +209,8 @@ class UploaderController extends Controller
     {
         $ticketId = $request->getSafe('ticket_id', 'intval');
 
-        if ($ticketId == 'undefined' || !$ticketId) {
+        // No ticket yet: the create form uploads before the ticket exists.
+        if (!$ticketId) {
             return null;
         }
 
@@ -199,14 +218,29 @@ class UploaderController extends Controller
             return $ticketId;
         }
 
-        $ticket = Ticket::wherePublicIdentifier($ticketId)->first();
+        // Only a ticket the customer may reply to, found as PortalController::findTicket() does.
+        $hash = $request->getSafe('intended_ticket_hash', 'sanitize_text_field', '');
 
-        return $ticket ? $ticket->id : null;
+        if ($hash && Helper::isPublicSignedTicketEnabled()) {
+            $ticket = Ticket::where('hash', $hash)->wherePublicIdentifier($ticketId)->first();
+            $customer = $ticket ? Customer::find($ticket->customer_id) : null;
+        } else {
+            $customer = PortalService::findCustomer([], $request->getIp());
+            $ticket = $customer ? Ticket::where('customer_id', $customer->id)->wherePublicIdentifier($ticketId)->first() : null;
+        }
+
+        if (!$ticket) {
+            throw PortalService::notFound();
+        }
+
+        PortalService::assertCanAccess($customer, $ticket, 'response');
+
+        return $ticket->id;
     }
 
     /**
-     * A remote portal (PortalPolicy has allowed on_behalf) uploads as the customer it
-     * acts for, so the file belongs to that customer and counts toward their quota only.
+     * Every portal upload is made as a customer: the one a remote portal acts for (on_behalf),
+     * the ticket's customer on a signed link, or else the current user's customer record.
      * ticket_id is the public ticket number, as on every other portal endpoint.
      *
      * @return array [ticket id or null, customer]
@@ -220,15 +254,23 @@ class UploaderController extends Controller
             return [null, PortalService::findCustomer($onBehalf, $request->getIp(), true)];
         }
 
-        $customer = PortalService::findCustomer($onBehalf, $request->getIp());
-        $ticket = $customer ? Ticket::where('customer_id', $customer->id)->wherePublicIdentifier($identifier)->first() : null;
+        // A signed link opens its ticket for whoever holds it, as PortalController::findTicket() does.
+        $hash = $onBehalf ? '' : $request->getSafe('intended_ticket_hash', 'sanitize_text_field', '');
+
+        if ($hash && Helper::isPublicSignedTicketEnabled()) {
+            $ticket = Ticket::where('hash', $hash)->wherePublicIdentifier($identifier)->first();
+            $customer = $ticket ? Customer::find($ticket->customer_id) : null;
+        } else {
+            $customer = PortalService::findCustomer($onBehalf, $request->getIp());
+            $ticket = $customer ? Ticket::where('customer_id', $customer->id)->wherePublicIdentifier($identifier)->first() : null;
+        }
 
         if (!$ticket) {
             throw PortalService::notFound();
         }
 
         // The portal's own check, which also holds an agent to their mailboxes.
-        PortalService::assertCanAccess($customer, $ticket, 'response', true);
+        PortalService::assertCanAccess($customer, $ticket, 'response', (bool) $onBehalf);
 
         return [$ticket->id, $customer];
     }
@@ -245,7 +287,8 @@ class UploaderController extends Controller
             if ($intendedTicketHash && $intendedTicketHash != 'undefined') {
                 $ticket = Ticket::with(['customer'])
                     ->where('hash', $intendedTicketHash)
-                    ->wherePublicIdentifier($ticketId)
+                    // resolveTicketId() already turned the ticket number into the row id.
+                    ->where('id', $ticketId)
                     ->first();
 
                 if ($ticket && $ticket->customer) {

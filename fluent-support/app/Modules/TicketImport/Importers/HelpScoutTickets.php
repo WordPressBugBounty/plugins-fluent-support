@@ -1,7 +1,7 @@
 <?php
 namespace FluentSupport\App\Modules\TicketImport\Importers;
 
-use FluentSupport\App\Exceptions\ApiException;use FluentSupport\App\Models\Person;
+use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Models\Meta;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Includes\FileSystem;
@@ -17,6 +17,10 @@ class HelpScoutTickets extends BaseImporter
     private $currentPage;
     private $totalTickets;
     private $originId;
+    private $retryAfter = 0;
+    // Help Scout's own page size (it does not take a size parameter). 25 until a list answer says otherwise.
+    private $sourcePageSize = 25;
+    private $alreadyImported = 0;
 
     public function stats()
     {
@@ -39,27 +43,40 @@ class HelpScoutTickets extends BaseImporter
     {
         $this->handler = $handler;
 
+        $this->currentPage = (int) $page;
+
         $tickets = $this->getTickets($page);
         $results = $this->migrateTickets($tickets);
 
-        $hasMore = $this->currentPage < $this->totalPage;
-        $completedNow = isset($results['inserts']) ? count($results['inserts']) : 0;
-        $completedTickets = $completedNow + (($this->currentPage - 1) * 25);
-        $remainingTickets = $this->totalTickets - $completedTickets;
-        $completed = intval(($completedTickets / $this->totalTickets) * 100);
+        // Rate limited part way: what was fetched is saved, and the same page runs
+        // again after the wait (its imported tickets are skipped without an API call).
+        $rateLimited = $this->retryAfter > 0;
+
+        $hasMore = $rateLimited || $this->currentPage < $this->totalPage;
+        $completedNow = count($results['inserts']) + $this->alreadyImported;
+        $completedTickets = $completedNow + (($this->currentPage - 1) * $this->sourcePageSize);
+        $remainingTickets = max(0, $this->totalTickets - $completedTickets);
+        $completed = $this->totalTickets > 0 ? min(100, intval(($completedTickets / $this->totalTickets) * 100)) : 0;
 
         $response = [
             'handler'       => $this->handler,
             'insert_ids'    => $results['inserts'],
-            'skips'         => count($results['skips']),
+            'skips'         => count($results['skips']) + $this->alreadyImported,
             'has_more'      => $hasMore,
             'completed'     => $completed,
             'imported_page' => $page,
             'total_pages'   => $this->totalPage,
-            'next_page'     => $page + 1,
+            'next_page'     => $rateLimited ? (int) $page : $page + 1,
             'total_tickets' => $this->totalTickets,
             'remaining'     => $remainingTickets,
         ];
+
+        if ($rateLimited) {
+            // The browser (or WP-CLI) waits this long, then asks for next_page again.
+            // Never wait here: a web request would hit the host's time limit.
+            $response['rate_limited'] = true;
+            $response['retry_after'] = $this->retryAfter;
+        }
 
         if ($hasMore) {
             $previousValue = Meta::where('object_type', '_fs_helpscout_migration_info')->first();
@@ -87,148 +104,303 @@ class HelpScoutTickets extends BaseImporter
     // This method will get all tickets from Help Scout
     private function getTickets($page)
     {
-        $request = wp_safe_remote_get(
-            $this->apiUrl . 'conversations?mailbox=' . $this->mailbox_id . '&page=' . $page . '&status=all',
-            [
-                'headers' => [
-                    'Authorization' => 'Bearer ' . $this->accessToken
-                ],
-                'timeout' => 60,
-                'redirection' => 0
-            ]
-        );
+        $response = $this->request('conversations?mailbox=' . $this->mailbox_id . '&page=' . $page . '&status=all');
+        if ($response === null) {
+            return [];
+        }
 
-        $response = wp_remote_retrieve_body($request);
-        $response = json_decode($response, true);
-        $tickets = $response['_embedded']['conversations'];
+        $tickets = self::conversationsOnPage($response, $page);
 
         $this->totalPage = (int) $response['page']['totalPages'];
-        $this->currentPage = (int) $response['page']['number'];
+        $this->currentPage = (int) $page;
         $this->totalTickets = (int) $response['page']['totalElements'];
+        if (!empty($response['page']['size'])) {
+            $this->sourcePageSize = (int) $response['page']['size'];
+        }
 
         $formattedTickets = [];
         foreach ($tickets as $ticket) {
-            $formattedTickets[] = $this->bindOrginalTicketAndReplies($ticket['id']);
+            // A page re-run after a rate limit: do not fetch what is already here.
+            if ($this->isMigrated(intval($ticket['id']))) {
+                $this->alreadyImported++;
+                continue;
+            }
+
+            $ticketData = $this->bindOrginalTicketAndReplies($ticket['id']);
+            if ($ticketData === null) {
+                break; // Rate limited: import what we have, the rest comes on the re-run.
+            }
+            if ($ticketData) {
+                $formattedTickets[] = $ticketData;
+            }
         }
 
         return $formattedTickets;
     }
 
-    // This method will make ticket data with associated replies and attachments
-    private function bindOrginalTicketAndReplies($ticketId)
+    /**
+     * The conversations on one list page, or an error when the answer cannot be
+     * trusted. A broken answer must never pass as an empty last page: that would
+     * report the import finished and clear its resume point.
+     *
+     * Only a page past totalPages may be empty (the mailbox has fewer pages now).
+     *
+     * @param array $response The decoded list answer.
+     * @param int   $page     The page we asked for.
+     * @return array Conversations, each with a numeric id.
+     * @throws ApiException
+     */
+    public static function conversationsOnPage($response, $page)
     {
-        try{
-            $request = wp_safe_remote_get(
-                $this->apiUrl. 'conversations/' . $ticketId . '?embed=threads',
-                [
-                    'headers' => [
-                        'Authorization' => 'Bearer ' . $this->accessToken
-                    ],
-                    'timeout' => 60,
-                    'redirection' => 0
-                ]
-            );
-
-            $response = wp_remote_retrieve_body($request);
-            $response = json_decode($response, true);
-
-            $formattedReplies = [];
-            $customerData = $response['primaryCustomer'] ?: [];
-
-            if ($replies = $response['_embedded']['threads']) {
-                $formattedCustomerData = $this->formatPersonData($customerData);
-                $customer = $this->fetchPerson($formattedCustomerData);
-                $this->originId = intval($response['id']);
-
-                if (isset(end($replies)['body'])) {
-                    $content = wp_kses_post(Helper::decodeNonMarkupEntities(end($replies)['body']));
-                } else {
-                    $content = wp_kses_post(Helper::decodeNonMarkupEntities($response['preview']));
-                }
-
-
-                $waitingTime = $response['customerWaitingSince']['time'] ?? $response['createdAt'] ?? null;
-                $waitingSince = $waitingTime ? $this->siteTime($waitingTime) : null;
-                $createdAt = $response['createdAt'] ?? null;
-
-                $ticketData = [
-                    'origin_id'              => $this->originId,
-                    'source'                 => 'helpscout',
-                    'title'                  => isset($response['subject']) ? $response['subject'] : $response['preview'],
-                    'content'                => $content,
-                    'customer'               => $customer,
-                    'response_count'         => intval($response['threads']),
-                    'created_at'             => $createdAt ? $this->siteTime($createdAt) : null,
-                    'updated_at'             => $createdAt ? $this->siteTime($createdAt) : null,
-                    'waiting_since'          => $waitingSince,
-                    'last_customer_response' => NULL,
-                    'last_agent_response'    => NULL,
-                ];
-
-                if($response['threads'] == 0 && $response['status'] == 'active'){
-                    $ticketData['status'] = 'closed';
-                } elseif ($response['status'] == 'closed') {
-                    $ticketData['status'] = 'closed';
-                } else {
-                    $ticketData['status'] = 'active';
-                }
-
-                if ($attachments = end($replies)['_embedded']['attachments']){
-                    $ticketData['attachments'] = $this->download($attachments);
-                }
-
-                array_pop($replies);
-                $replies = array_reverse($replies);
-
-                foreach ($replies as $reply) {
-                    $repliedBy = $reply['createdBy'] ?? [];
-                    $isLineItem = $reply['type'] == 'lineitem';
-                    $user = ($customer->email === ($repliedBy['email'] ?? null)) ? $customer : $this->fetchPerson($this->formatPersonData($repliedBy), 'agent');
-                    $replyCreatedAt = $reply['createdAt'] ?? null;
-
-                    $formattedReplies[] = [
-                        'content' => $isLineItem ? wp_kses_post(Helper::decodeNonMarkupEntities($reply['action']['text'])) : wp_kses_post(Helper::decodeNonMarkupEntities($reply['body'])),
-                        'conversation_type' => $isLineItem ? 'internal_info' : 'response',
-                        'created_at' => $replyCreatedAt ? $this->siteTime($replyCreatedAt) : null,
-                        'updated_at' => $replyCreatedAt ? $this->siteTime($replyCreatedAt) : null,
-                        'is_customer_reply' => $isLineItem ? false : ($customer->email === $repliedBy['email']),
-                        'user' => $user,
-                        'attachments' => $this->download($reply['_embedded']['attachments']),
-                    ];
-                }
-                $ticketData['replies'] = $formattedReplies;
-            }
-
-            return $ticketData;
-        } catch (\Exception $e) {
-            throw ApiException::invalid(esc_html($e->getMessage()));
+        $paging = $response['page'] ?? null;
+        $valid = is_array($paging);
+        foreach (['totalPages', 'totalElements', 'number'] as $key) {
+            $valid = $valid && isset($paging[$key]) && is_numeric($paging[$key]);
         }
 
+        $conversations = $response['_embedded']['conversations'] ?? null;
+
+        if ($valid && (int) $page <= (int) $paging['totalPages']) {
+            $valid = (int) $paging['number'] === (int) $page && is_array($conversations) && $conversations;
+            foreach ((array) $conversations as $conversation) {
+                $valid = $valid && isset($conversation['id']) && is_numeric($conversation['id']);
+            }
+        }
+
+        if (!$valid) {
+            throw ApiException::invalid(esc_html__('Help Scout sent a conversation list that could not be read. Try the import again.', 'fluent-support'));
+        }
+
+        return is_array($conversations) ? $conversations : [];
     }
 
-
-    private function fetchPerson($personData, $type='customer')
+    /**
+     * GET a Help Scout API path and decode the JSON body.
+     *
+     * A 429 (rate limit), 502 or 503 does not wait here: it records how long Help
+     * Scout asks us to wait in $retryAfter and returns null. doMigration() then
+     * hands that wait to the browser or WP-CLI. Any other non-200 answer stops
+     * the import with its status.
+     *
+     * @param string $path Path under the v2 API, with its query string.
+     * @return array|null Null when rate limited.
+     * @throws ApiException
+     */
+    private function request($path)
     {
-        $person = Person::updateOrCreate(
-            [
-                'email' => $personData['email']
+        $request = wp_safe_remote_get($this->apiUrl . $path, [
+            'headers'     => [
+                'Authorization' => 'Bearer ' . $this->accessToken
             ],
-            [
-                'first_name'  => $personData['first_name'],
-                'last_name'   => $personData['last_name'],
-                'email' => $personData['email'],
-                'type'  => $type
-            ]
-        );
+            'timeout'     => 60,
+            'redirection' => 0
+        ]);
 
-        return $person;
+        if (is_wp_error($request)) {
+            /* translators: %s: error message */
+            throw ApiException::invalid(esc_html(sprintf(__('Help Scout could not be reached: %s', 'fluent-support'), $request->get_error_message())));
+        }
+
+        $code = (int) wp_remote_retrieve_response_code($request);
+
+        if (in_array($code, [429, 502, 503], true)) {
+            $this->retryAfter = self::retryAfterSeconds(
+                wp_remote_retrieve_header($request, 'x-ratelimit-retry-after'),
+                wp_remote_retrieve_header($request, 'retry-after')
+            );
+            return null;
+        }
+
+        if ($code === 401) {
+            throw ApiException::invalid(esc_html__('Help Scout did not accept the access token. Connect Help Scout again.', 'fluent-support'));
+        }
+
+        if ($code !== 200) {
+            /* translators: %d: HTTP status code */
+            throw ApiException::invalid(esc_html(sprintf(__('Help Scout answered with HTTP %d.', 'fluent-support'), $code)));
+        }
+
+        $response = json_decode(wp_remote_retrieve_body($request), true);
+
+        if (!is_array($response)) {
+            throw ApiException::invalid(esc_html__('Help Scout sent an answer that is not valid JSON. Try the import again.', 'fluent-support'));
+        }
+
+        return $response;
     }
+
+    /**
+     * How long Help Scout asks us to wait, in seconds, in full: the caller waits,
+     * not this request, so there is no time limit to cap it for.
+     *
+     * @param string|array $rateLimitHeader X-RateLimit-Retry-After (seconds).
+     * @param string|array $retryAfterHeader Retry-After (seconds or an HTTP date).
+     * @return int At least 1; 10 when neither header says.
+     */
+    public static function retryAfterSeconds($rateLimitHeader, $retryAfterHeader)
+    {
+        foreach ([$rateLimitHeader, $retryAfterHeader] as $value) {
+            $value = trim((string) (is_array($value) ? reset($value) : $value));
+            if ($value === '') {
+                continue;
+            }
+            if (ctype_digit($value)) {
+                return max(1, (int) $value);
+            }
+            $at = strtotime($value);
+            if ($at) {
+                return max(1, $at - time());
+            }
+        }
+
+        return 10;
+    }
+
+    /**
+     * Where a Help Scout thread goes in Fluent Support, or null to leave it out.
+     *
+     * Only the thread types a customer saw become responses (an allow list):
+     * customer, reply, message, chat and beaconchat. A lineitem is an activity
+     * line. Every other type stays agent-only as a note: note is a private note,
+     * phone is an agent's call log, forwardparent / forwardchild are forwards to
+     * someone else, and a type Help Scout adds later stays private until mapped.
+     * Threads that are not published (draft, underReview, hidden) are left out.
+     *
+     * @param array $thread A thread from the Help Scout API.
+     * @return string|null 'response', 'note', 'internal_info' or null.
+     */
+    public static function threadConversationType($thread)
+    {
+        $state = $thread['state'] ?? 'published';
+        if ($state !== 'published') {
+            return null;
+        }
+
+        $type = $thread['type'] ?? '';
+
+        if ($type === 'lineitem') {
+            return 'internal_info';
+        }
+
+        if (in_array($type, ['customer', 'reply', 'message', 'chat', 'beaconchat'], true)) {
+            return 'response';
+        }
+
+        return 'note';
+    }
+
+    /**
+     * One Help Scout conversation as ticket data for migrateTicket().
+     *
+     * @param int $ticketId
+     * @return array|null Empty when the conversation has no threads, null when rate limited.
+     */
+    private function bindOrginalTicketAndReplies($ticketId)
+    {
+        $response = $this->request('conversations/' . $ticketId . '?embed=threads');
+        if ($response === null) {
+            return null;
+        }
+
+        $formattedReplies = [];
+        $ticketData = [];
+        $customerData = $response['primaryCustomer'] ?? [];
+
+        // Help Scout lists threads newest first; work oldest first.
+        $threads = array_reverse($response['_embedded']['threads'] ?? []);
+
+        // The ticket body is the oldest thread the customer saw. An older note,
+        // draft or activity line must never become the body: the portal shows it.
+        $opening = null;
+        foreach ($threads as $index => $thread) {
+            if (self::threadConversationType($thread) === 'response') {
+                $opening = $thread;
+                unset($threads[$index]);
+                break;
+            }
+        }
+
+        if ($opening || $threads) {
+            $customer = $this->getPerson($this->formatPersonData($customerData), 'customer');
+            if (!$customer) {
+                return [];
+            }
+            $this->originId = intval($response['id']);
+
+            if (isset($opening['body'])) {
+                $content = wp_kses_post(Helper::decodeNonMarkupEntities($opening['body']));
+            } else {
+                // No thread the customer saw. Help Scout's preview may be a note's text, so use the subject.
+                $content = '<p>' . esc_html($response['subject'] ?? '') . '</p>';
+            }
+
+            $waitingTime = $response['customerWaitingSince']['time'] ?? $response['createdAt'] ?? null;
+            $waitingSince = $waitingTime ? $this->siteTime($waitingTime) : null;
+            $createdAt = $response['createdAt'] ?? null;
+
+            $ticketData = [
+                'origin_id'              => $this->originId,
+                'source'                 => 'helpscout',
+                'title'                  => isset($response['subject']) ? $response['subject'] : mb_substr(wp_strip_all_tags($content), 0, 150),
+                'content'                => $content,
+                'customer'               => $customer,
+                'created_at'             => $createdAt ? $this->siteTime($createdAt) : null,
+                'updated_at'             => $createdAt ? $this->siteTime($createdAt) : null,
+                'waiting_since'          => $waitingSince,
+                'last_customer_response' => NULL,
+                'last_agent_response'    => NULL,
+            ];
+
+            $status = $response['status'] ?? '';
+            if (($response['threads'] ?? 0) == 0 && $status == 'active') {
+                $ticketData['status'] = 'closed';
+            } elseif ($status == 'closed') {
+                $ticketData['status'] = 'closed';
+            } else {
+                $ticketData['status'] = 'active';
+            }
+
+            if (!empty($opening['_embedded']['attachments'])) {
+                $ticketData['attachments'] = $this->download($opening['_embedded']['attachments']);
+            }
+
+            foreach ($threads as $reply) {
+                $conversationType = self::threadConversationType($reply);
+                if (!$conversationType) {
+                    continue;
+                }
+
+                $repliedBy = $this->formatPersonData($reply['createdBy'] ?? []);
+                if (empty($repliedBy['email'])) {
+                    continue; // No author to put on it.
+                }
+
+                $isLineItem = $conversationType === 'internal_info';
+                $isCustomer = strtolower((string) $customer->email) === strtolower($repliedBy['email']);
+                $replyCreatedAt = $reply['createdAt'] ?? null;
+
+                $formattedReplies[] = [
+                    'content'           => wp_kses_post(Helper::decodeNonMarkupEntities($isLineItem ? ($reply['action']['text'] ?? '') : ($reply['body'] ?? ''))),
+                    'conversation_type' => $conversationType,
+                    'created_at'        => $replyCreatedAt ? $this->siteTime($replyCreatedAt) : null,
+                    'updated_at'        => $replyCreatedAt ? $this->siteTime($replyCreatedAt) : null,
+                    'is_customer_reply' => $conversationType === 'response' && $isCustomer,
+                    'user'              => $repliedBy,
+                    'attachments'       => $this->download($reply['_embedded']['attachments'] ?? []),
+                ];
+            }
+            $ticketData['replies'] = $formattedReplies;
+        }
+
+        return $ticketData;
+    }
+
 
     private function formatPersonData($personData)
     {
-        return[
-            'first_name' => $personData['first'],
-            'last_name'  => $personData['last'],
+        return [
+            'first_name' => $personData['first'] ?? '',
+            'last_name'  => $personData['last'] ?? '',
             'email'      => isset($personData['email']) ? $personData['email'] : null,
         ];
     }
@@ -244,21 +416,22 @@ class HelpScoutTickets extends BaseImporter
             return $formattedAttachments;
         }
 
-        $wpUploadDir = wp_upload_dir();
-        $baseDir = $wpUploadDir['basedir'] . '/fluent-support/helpscout-ticket-'. $this->originId . '/';
-
         foreach ($attachments as $attachment){
-            $remoteUrl = $attachment['_links']['web']['href'];
+            $remoteUrl = $attachment['_links']['web']['href'] ?? '';
+            if (!$remoteUrl) {
+                continue;
+            }
             $fileName = basename($remoteUrl);
+            [$baseDir, $baseUrl, $storedName] = self::attachmentTarget('helpscout-ticket-' . (int) $this->originId, $attachment['id'] ?? $remoteUrl, $fileName);
 
-            $filePath = self::downloadFile($remoteUrl, $baseDir, $fileName);
+            $filePath = self::downloadFile($remoteUrl, $baseDir, $storedName);
 
             if (is_wp_error($filePath) || !$filePath) {
                 continue;
             }
 
             $fileInfo = wp_check_filetype($filePath, FileSystem::ticketMimeTypes());
-            $fileUrl = $wpUploadDir['baseurl'] . '/fluent-support/helpscout-ticket-'. $this->originId . '/' . basename($filePath);
+            $fileUrl = $baseUrl . basename($filePath);
 
             $formattedAttachments[] = [
                 'full_url'  => $fileUrl,

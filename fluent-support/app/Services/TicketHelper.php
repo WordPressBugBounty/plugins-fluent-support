@@ -328,31 +328,32 @@ class TicketHelper
         return $ticketIds;
     }
 
-    // Up to 5 tickets the current agent is watching.
+    /**
+     * Up to 5 tickets the current agent is watching and can open. Watching grants
+     * no access: a ticket that was reassigned or moved to a restricted inbox since
+     * the agent started watching it stays off the card, as it is off their list.
+     *
+     * @return \FluentSupport\Framework\Support\Collection
+     */
     public static function getTicketsToWatch()
     {
-        $agent = Helper::getCurrentAgent();
-        $restrictedBusinessBoxes = PermissionManager::getRestrictedMailboxIds();
+        $agent = Helper::getAgentByUserId();
 
-        $tickets = Ticket::with(
-            [
-                'customer', 
-                'mailbox',
-                'tags',
-                'agent'
-            ])
-            ->limit(5)
-            ->where(function ($q) use ($restrictedBusinessBoxes) {
-                $q->whereNotIn('mailbox_id', $restrictedBusinessBoxes);
-                $q->orWhereNull('mailbox_id');
-            })
-            ->join('fs_tag_pivot', 'fs_tag_pivot.source_id', '=', 'fs_tickets.id')
-            ->where('fs_tag_pivot.source_type', '=', 'ticket_watcher')
-            ->where('fs_tag_pivot.tag_id', '=', $agent->id)
-            ->select(['fs_tickets.*'])
-            ->get();
+        if (!$agent) {
+            return new \FluentSupport\Framework\Support\Collection([]);
+        }
 
-        return static::showCardFields($tickets);
+        $query = Ticket::with(['customer', 'mailbox', 'tags', 'agent'])
+            ->whereIn('id', function ($q) use ($agent) {
+                $q->select('source_id')
+                    ->from('fs_tag_pivot')
+                    ->where('source_type', 'ticket_watcher')
+                    ->where('tag_id', $agent->id);
+            });
+
+        (new AgentTicketAccess())->applyAccessScope($query, $agent);
+
+        return static::showCardFields($query->limit(5)->get());
     }
 
     public static function getWatchers($watchers)

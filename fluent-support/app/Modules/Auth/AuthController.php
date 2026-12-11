@@ -2,8 +2,13 @@
 
 namespace FluentSupport\App\Modules\Auth;
 
+// Exception messages in this file reach the client as JSON through the framework error handler and are
+// never echoed as HTML. The admin and portal show them as plain text, so escaping would print entities.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Hooks\Handlers\ReCaptchaHandler;
+use FluentSupport\App\Services\EmailClaimService;
 use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Http\Controllers\Controller;
 use FluentSupport\App\Services\Helper;
@@ -66,9 +71,25 @@ class AuthController extends Controller
          * @param array $rules
          */
         $validator = $this->app->validator->make($formData, $rules, apply_filters('fluent_support/signup_validation_messages', [], $rules));
-        if ($validator->validate()->fails()) {
+        $errors = $validator->validate()->fails() ? $validator->errors() : [];
+
+        // The name goes into emails, so check it as the email will show it.
+        // Mail apps link a bare domain with a path too, such as evil.example/login.
+        $nameErrors = [
+            'first_name' => __('First name cannot contain links.', 'fluent-support'),
+            'last_name'  => __('Last name cannot contain links.', 'fluent-support'),
+        ];
+        foreach ($nameErrors as $field => $message) {
+            $name = Arr::get($formData, $field, '');
+            $shownName = is_string($name) ? html_entity_decode(sanitize_text_field($name)) : '';
+            if (empty($errors[$field]) && preg_match('/(?:https?|ftp):\/\/|www\.|[\p{L}\p{N}-]\.[\p{L}\p{N}-]+(?::\d+)?[\/?#]/iu', $shownName)) {
+                $errors[$field] = ['links' => $message];
+            }
+        }
+
+        if ($errors) {
             // Thrown, not Controller::validate(): that one exits outside a real REST request.
-            throw new ValidationException('Unprocessable Entity!', 422, null, $validator->errors());
+            throw new ValidationException('Unprocessable Entity!', 422, null, $errors);
         }
 
         if (!$isCodeStep) {
@@ -104,7 +125,18 @@ class AuthController extends Controller
             return ['verification_html' => AuthForms::signupCodeForm($formData['email'], $hash)];
         }
 
-        $record = AuthService::consumeCode(AuthService::SIGNUP_CODE, (string) ($formData['_email_verification_hash'] ?? ''), (string) $formData['_email_verification_token']);
+        $codeHash = (string) ($formData['_email_verification_hash'] ?? '');
+
+        // The email limit is keyed by the address the code was sent to. The submitted
+        // address is the caller's to vary.
+        $boundEmail = (string) (AuthService::codeRecord(AuthService::SIGNUP_CODE, $codeHash)['email'] ?? '');
+
+        if (Helper::hitRateLimit('fs_signup_code_ip_' . wp_hash(Helper::getIp()), 20)
+            || ($boundEmail !== '' && Helper::hitRateLimit('fs_signup_code_email_' . wp_hash(strtolower($boundEmail)), 10))) {
+            throw new ApiException(__('Too many verification attempts. Please try again after 15 minutes.', 'fluent-support'), 429);
+        }
+
+        $record = AuthService::consumeCode(AuthService::SIGNUP_CODE, $codeHash, (string) $formData['_email_verification_token']);
 
         if ($record === 'used') {
             throw new ApiException(__('Your verification code has already been used. Please try again', 'fluent-support'));
@@ -131,13 +163,23 @@ class AuthController extends Controller
          */
         do_action('fluent_support/after_signup_validation', $formData);
 
-        $userId = AuthService::createUser($formData);
+        // The code proved the inbox, so the new account may adopt the customer
+        // records on it (ProfileInfoService::onWPUserRegister()).
+        EmailClaimService::$provenSignupEmail = $record['email'];
+
+        try {
+            $userId = AuthService::createUser($formData);
+        } finally {
+            EmailClaimService::$provenSignupEmail = '';
+        }
 
         if (!$userId) {
             return $this->response(apply_filters('fluent_support/signup_create_user_error', [
                 'error' => __('Could not create your account. The username or email address may already be registered.', 'fluent-support')
             ]), 423);
         }
+
+        EmailClaimService::announceEmailVerified($userId, $record['email'], 'signup_code');
 
         /*
          * Action After creating WP user from ticket sign up form
@@ -201,13 +243,13 @@ class AuthController extends Controller
 
         $user = is_email($login) ? get_user_by('email', $login) : get_user_by('login', $login);
 
-        // 5 attempts per account and IP, 20 per account, for 15 minutes.
+        // 5 attempts per account and IP, 20 per account, for 15 minutes. Each attempt is
+        // counted atomically before the password is checked, so parallel guesses can't outrun the limit.
         $ip = Helper::getIp();
         $accountId = $user ? $user->ID : strtolower($login);
-        $ipKey = 'fs_login_ip_' . wp_hash($accountId . '|' . $ip);
-        $accountKey = 'fs_login_act_' . wp_hash($accountId);
-
-        if ((int) get_transient($ipKey) >= 5 || (int) get_transient($accountKey) >= 20) {
+        // The IP check goes first: a request it refuses must not use up the account's allowance.
+        if (Helper::hitRateLimit('fs_login_ip_' . wp_hash($accountId . '|' . $ip), 5)
+            || Helper::hitRateLimit('fs_login_act_' . wp_hash($accountId), 20)) {
             throw new ApiException(__('Too many login attempts. Please try again after 15 minutes.', 'fluent-support'), 429);
         }
 
@@ -217,9 +259,6 @@ class AuthController extends Controller
             if (!$user) {
                 do_action('wp_login_failed', $login, new \WP_Error('authentication_failed', __('Invalid username, email address or incorrect password.', 'fluent-support'))); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
             }
-
-            set_transient($ipKey, (int) get_transient($ipKey) + 1, 15 * MINUTE_IN_SECONDS);
-            set_transient($accountKey, (int) get_transient($accountKey) + 1, 15 * MINUTE_IN_SECONDS);
 
             // The same answer for an unknown account and a wrong password, so the form
             // can't tell which accounts exist. Other refusals (a security plugin) pass through.
@@ -246,8 +285,6 @@ class AuthController extends Controller
             return ['load_2fa' => 'yes', 'two_fa_form' => AuthForms::loginCodeForm($hash)];
         }
 
-        delete_transient($ipKey);
-        delete_transient($accountKey);
         AuthService::logIn($authenticated, (bool) $request->get('rememberme'));
 
         return ['redirect' => $redirectUrl];
@@ -343,7 +380,7 @@ class AuthController extends Controller
         do_action('retrieve_password', $user->user_login);
 
         $allow = apply_filters('allow_password_reset', true, $user->ID);
-        // phpcs:enable
+        // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
         if (!$allow || is_wp_error($allow)) {
             return $answer;
         }
@@ -447,6 +484,24 @@ class AuthController extends Controller
          * @since v1.0.0
          * @param array $rules
          */
-        return apply_filters('fluent_support/signup_validation_rules', $rules);
+        $rules = apply_filters('fluent_support/signup_validation_rules', $rules);
+
+        /*
+         * Filter the longest first or last name a visitor can sign up with
+         *
+         * @since v2.5.2
+         * @param int $maxLength Characters allowed.
+         */
+        $maxLength = (int) apply_filters('fluent_support/signup_first_name_max_length', 60);
+
+        // Added after the rules filter, so a site that replaces a name rule keeps the limit.
+        foreach (['first_name', 'last_name'] as $field) {
+            $nameRules = $rules[$field] ?? '';
+            $rules[$field] = is_array($nameRules)
+                ? array_merge($nameRules, ['string', 'max:' . $maxLength])
+                : trim($nameRules . '|string|max:' . $maxLength, '|');
+        }
+
+        return $rules;
     }
 }

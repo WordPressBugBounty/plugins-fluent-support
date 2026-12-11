@@ -1,4 +1,11 @@
 <?php return [
+    '_InfoTip.js' => [
+        'file' => 'admin/js/InfoTip.js',
+        'name' => 'InfoTip',
+        'imports' => [
+            '_app.js'
+        ]
+    ],
     '_Modal.js' => [
         'file' => 'admin/js/Modal.js',
         'name' => 'Modal',
@@ -212,7 +219,8 @@
         'imports' => [
             '_app.js',
             '_vuedraggable.umd.js',
-            '__Tags.js'
+            '__Tags.js',
+            '_InfoTip.js'
         ]
     ],
     'resources/admin/Modules/MailBoxes/BoxEmailSettings.vue' => [
@@ -281,6 +289,7 @@
         'imports' => [
             '_app.js',
             '_vendor-echarts.js',
+            '_InfoTip.js',
             '_TableSkeleton.js',
             '_dateShortCuts.js',
             '_ProShowcase.js',

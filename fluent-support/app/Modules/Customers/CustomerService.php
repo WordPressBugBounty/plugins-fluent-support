@@ -2,9 +2,14 @@
 
 namespace FluentSupport\App\Modules\Customers;
 
+// Exception messages in this file reach the client as JSON through the framework error handler and are
+// never echoed as HTML. The admin and portal show them as plain text, so escaping would print entities.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Models\Customer;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Services\EmailClaimService;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\ProfileInfoService;
 use FluentSupport\App\Services\Tickets\TicketService;
@@ -25,6 +30,8 @@ class CustomerService
     /**
      * The customer for this data, or a new one. Looks up by remote_uid, then
      * user_id, then email. A WordPress user with the email is linked on create.
+     * An account whose email is unverified (EmailClaimService) is never linked:
+     * it counts as a guest.
      * An existing record is only changed when it is linked to a WordPress user
      * or remote account, never moved to another account, and a linked
      * customer's email only changes through an email claim or an agent.
@@ -35,9 +42,30 @@ class CustomerService
      */
     public static function findOrCreate(array $data)
     {
+        // Anyone can set their account email to an address they don't own, so an
+        // unproven account proves nothing about it: treat the caller as a guest.
+        $unverifiedId = 0;
+        if (!empty($data['user_id']) && EmailClaimService::isUnverified((int) $data['user_id'])) {
+            // A block stays with the account: changing its email must not lift it.
+            $blocked = Customer::where('user_id', $data['user_id'])->whereNotIn('status', ['active', ''])->orderBy('id', 'ASC')->first();
+            if ($blocked) {
+                return $blocked;
+            }
+            $unverifiedId = (int) $data['user_id'];
+            unset($data['user_id']);
+        }
+
         $verified = !empty($data['user_id']) || !empty($data['remote_uid']);
         $customer = self::find($data);
-        $user = !empty($data['email']) ? get_user_by('email', $data['email']) : false;
+        // Not as a guest of another account's record: that account would read the ticket.
+        if ($unverifiedId && $customer && self::belongsToAnotherAccount($customer, $unverifiedId)) {
+            $customer = Customer::unclaimed()
+                ->where(fn($q) => $q->whereNull('remote_uid')->orWhere('remote_uid', 0))
+                ->where('email', (string) Arr::get($data, 'email'))
+                ->orderBy('id', 'ASC')
+                ->first() ?: false;
+        }
+        $user = !empty($data['email']) ? EmailClaimService::ownerOfEmail($data['email']) : false;
         if ($user) {
             $data['first_name'] = $user->first_name ?: Arr::get($data, 'first_name');
             $data['last_name'] = $user->last_name ?: Arr::get($data, 'last_name');
@@ -75,6 +103,14 @@ class CustomerService
         }
 
         return $customer;
+    }
+
+    /**
+     * Whether the record is linked to a WordPress or remote account other than $userId.
+     */
+    protected static function belongsToAnotherAccount(Customer $customer, $userId)
+    {
+        return ((int) $customer->user_id && (int) $customer->user_id !== (int) $userId) || (int) $customer->remote_uid;
     }
 
     /**
@@ -142,7 +178,7 @@ class CustomerService
 
         // Custom registration fields live in the linked user's meta.
         $customKeys = Helper::getCustomRegistrationFieldKeys();
-        $user = get_user_by('email', $email);
+        $user = EmailClaimService::ownerOfEmail($email);
         if ($user && $customKeys) {
             $userId = self::linkableUserId($customer, (int) $user->ID);
             if ($userId) {
@@ -197,7 +233,7 @@ class CustomerService
             return (bool) self::findOrCreate(['email' => $contact->email, 'first_name' => $contact->first_name, 'last_name' => $contact->last_name]);
         }
 
-        if (defined('FLUENT_SUPPORT_PRO_DIR_FILE') && $user = get_user_by('email', $email)) {
+        if (defined('FLUENT_SUPPORT_PRO_DIR_FILE') && $user = EmailClaimService::ownerOfEmail($email)) {
             return (bool) self::findOrCreate(['user_id' => $user->ID, 'email' => $user->user_email, 'first_name' => $user->first_name, 'last_name' => $user->last_name]);
         }
 

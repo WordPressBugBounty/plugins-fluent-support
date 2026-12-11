@@ -98,9 +98,13 @@ class ExternalPages
             $this->redirectToPortal($resolved['status']);
         }
 
-        EmailClaimService::apply($resolved['customer'], $resolved['email']);
+        $status = EmailClaimService::confirmInboxProof($resolved['user_id'], $resolved['email'], $resolved['customer']);
 
-        $this->redirectToPortal('confirmed');
+        if ($status === 'confirmed') {
+            EmailClaimService::announceEmailVerified($resolved['user_id'], $resolved['email'], 'claim_link');
+        }
+
+        $this->redirectToPortal($status);
     }
 
     /**
@@ -296,9 +300,13 @@ class ExternalPages
             return PermissionManager::canAccessTicket($ticket);
         }
 
+        // A customer account whose email is unverified gets nothing by ownership;
+        // a signed ticket link below still works (EmailClaimService).
+        $verifiedUser = get_current_user_id() && !EmailClaimService::isUnverified(get_current_user_id());
+
         // Not on a ticket yet, or a reply or note still being written: only the uploader.
         if (!$ticket || $attachment->status === 'in-active') {
-            $person = Helper::getCurrentPerson();
+            $person = $verifiedUser ? Helper::getCurrentPerson() : null;
             return $person && $attachment->person_id && $attachment->person_id == $person->id;
         }
 
@@ -313,7 +321,7 @@ class ExternalPages
             return true;
         }
 
-        $customer = get_current_user_id() ? Helper::getCurrentCustomer() : null;
+        $customer = $verifiedUser ? Helper::getCurrentCustomer() : null;
         if (!$customer || $ticket->customer_id != $customer->id) {
             return false;
         }
@@ -377,7 +385,7 @@ class ExternalPages
         $ticket = Ticket::wherePublicIdentifier($ticketId)->first();
 
         if (!$ticket) {
-            $this->showInvalidPortalMessage();
+            $this->showTicketNotFound();
         } else {
             $this->redirectToTicketView($ticket);
         }
@@ -408,17 +416,20 @@ class ExternalPages
             ->first();
 
         if (!$ticket) {
-            $this->showInvalidPortalMessage();
+            $this->showTicketNotFound();
         } elseif (get_current_user_id()) {
             $this->redirectToTicketView($ticket);
         }
         // Logged-out visitors stay on the signed URL; the portal app reads the hash from it.
     }
 
-    private function showInvalidPortalMessage()
+    private function showTicketNotFound()
     {
-        echo '<h3 style="text-align: center; margin: 50px 0;">' . esc_html__('Invalid Support Portal URL', 'fluent-support') . '</h3>';
-        die();
+        wp_die(
+            esc_html__('This ticket no longer exists or you do not have access to it.', 'fluent-support'),
+            esc_html__('Not Found', 'fluent-support'),
+            ['response' => 404]
+        );
     }
 
     private function redirectToTicketView($ticket)

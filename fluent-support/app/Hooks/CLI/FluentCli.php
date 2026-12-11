@@ -198,6 +198,7 @@ class FluentCli
             $page = $startPage;
             $totalImported = 0;
             $totalSkipped = 0;
+            $waitsWithoutProgress = 0;
 
             while (true) {
                 \WP_CLI::line("Processing page: $page");
@@ -222,6 +223,24 @@ class FluentCli
                     \WP_CLI::error("Migration error: " . ($result['message'] ?? 'Unknown error'));
                     break;
                 }
+
+                // The source rate limited us: wait as asked, then run the same page again.
+                // Fine here: WP-CLI has no request time limit.
+                if (!empty($result['rate_limited'])) {
+                    $waitsWithoutProgress = empty($result['insert_ids']) ? $waitsWithoutProgress + 1 : 0;
+                    if ($waitsWithoutProgress > 20) {
+                        \WP_CLI::error("Still rate limited after 20 waits without progress. Run the command again later to resume from page $page.");
+                        break;
+                    }
+                    $wait = max(1, intval($result['retry_after'] ?? 10));
+                    \WP_CLI::line(sprintf('Rate limited on page %d (%d imported so far on it). Waiting %d seconds...', $page, count($result['insert_ids'] ?? []), $wait));
+                    $totalImported += count($result['insert_ids'] ?? []);
+                    sleep($wait);
+                    continue;
+                }
+
+                // The page went through, so earlier waits no longer count against the next one.
+                $waitsWithoutProgress = 0;
 
                 $imported = count($result['insert_ids'] ?? []);
                 $skipped = intval($result['skips'] ?? 0);

@@ -2,6 +2,10 @@
 
 namespace FluentSupport\App\Modules\Customers;
 
+// Exception messages in this file reach the client as JSON through the framework error handler and are
+// never echoed as HTML. The admin and portal show them as plain text, so escaping would print entities.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Http\Controllers\Controller;
 use FluentSupport\App\Models\Agent;
@@ -11,6 +15,7 @@ use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Services\AvatarUploder;
 use FluentSupport\App\Services\CustomerSearch;
+use FluentSupport\App\Services\EmailClaimService;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\ProfileInfoService;
 use FluentSupport\App\Services\Tickets\AgentTicketAccess;
@@ -136,7 +141,7 @@ class CustomerController extends Controller
             throw ApiException::invalid(__('The email has already been taken.', 'fluent-support'));
         }
 
-        if ($user = get_user_by('email', $data['email'])) {
+        if ($user = EmailClaimService::ownerOfEmail($data['email'])) {
             $data['user_id'] = $user->ID;
             $data['first_name'] = $data['first_name'] ?: $user->first_name;
             $data['last_name'] = ($data['last_name'] ?? '') ?: $user->last_name;

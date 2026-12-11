@@ -2,15 +2,13 @@
 
 namespace FluentSupport\App\Services\Parser;
 
-// Check if another version of Parsedown is already loaded
-if (class_exists('Parsedown')) {
-    // If the global Parsedown class exists, check version compatibility
-    if (version_compare(Parsedown::version, '1.8.0', '>=')) {
-        // Use the existing Parsedown class as an alias
-        class_alias('Parsedown', 'FluentSupport\App\Services\Parser\Parsedown');
-        return;
-    }
+if (!defined('ABSPATH')) {
+    exit; // Exit if accessed directly
 }
+
+// Declared conditionally so a second load is a no-op; with OPcache an
+// unconditional class is early-bound and a second load would be fatal.
+if (!class_exists(__NAMESPACE__ . '\Parsedown', false)) {
 
 #
 #
@@ -2003,4 +2001,6 @@ class Parsedown
         'var', 'span',
         'wbr', 'time',
     );
+}
+
 }

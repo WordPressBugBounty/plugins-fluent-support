@@ -2,6 +2,10 @@
 
 namespace FluentSupport\App\Http\Controllers;
 
+// Exception messages in this file reach the client as JSON through the framework error handler and are
+// never echoed as HTML. The admin and portal show them as plain text, so escaping would print entities.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Models\MailBox;
 use FluentSupport\App\Models\Ticket;
@@ -20,13 +24,13 @@ use FluentSupport\Framework\Support\Arr;
 class MailBoxController extends Controller
 {
     /**
-     * Every mailbox with its ticket count.
+     * Every mailbox the current agent is not restricted from, with its ticket count.
      */
     public function index()
     {
         $counts = Ticket::groupBy('mailbox_id')->selectRaw('mailbox_id, COUNT(*) AS total')->pluck('total', 'mailbox_id')->all();
 
-        $mailboxes = MailBox::all();
+        $mailboxes = MailBox::whereNotIn('id', PermissionManager::getRestrictedMailboxIds() ?: [0])->get();
         foreach ($mailboxes as $mailbox) {
             $mailbox->tickets_count = (int) ($counts[$mailbox->id] ?? 0);
         }
@@ -87,6 +91,8 @@ class MailBoxController extends Controller
             throw ApiException::invalid(__('Fallback Box cannot be the same as MailBox ID', 'fluent-support'));
         }
 
+        $this->ensureMailboxAccess($fallback->id);
+
         if ($box->is_default === 'yes') {
             $fallback->is_default = 'yes';
             $fallback->save();
@@ -129,16 +135,13 @@ class MailBoxController extends Controller
     }
 
     /**
-     * Moves tickets out of this mailbox; the current user may not move them into
-     * a mailbox they are restricted from.
+     * Moves tickets out of this mailbox; the current user needs access to both mailboxes.
      */
     public function moveTickets(Request $request, $id)
     {
         $data = $request->only(['ticket_ids', 'new_box_id', 'move_type']);
 
-        if (in_array((int) Arr::get($data, 'new_box_id'), array_map('intval', PermissionManager::getRestrictedMailboxIds()), true)) {
-            throw ApiException::invalid(__('You do not have access to the specified mailbox', 'fluent-support'));
-        }
+        $this->ensureMailboxAccess($id, Arr::get($data, 'new_box_id'));
 
         return (new MailBoxService())->moveTickets($data, $id);
     }
@@ -221,6 +224,9 @@ class MailBoxController extends Controller
         return ['message' => __('Settings has been updated', 'fluent-support')];
     }
 
+    /**
+     * The mailbox, if the current agent is not restricted from it.
+     */
     private function find($id)
     {
         $box = MailBox::find((int) $id);
@@ -228,7 +234,16 @@ class MailBoxController extends Controller
             throw ApiException::notFound();
         }
 
+        $this->ensureMailboxAccess($box->id);
+
         return $box;
+    }
+
+    private function ensureMailboxAccess(...$boxIds)
+    {
+        if (array_intersect(array_map('intval', $boxIds), PermissionManager::getRestrictedMailboxIds())) {
+            throw ApiException::invalid(__('You do not have access to the specified mailbox', 'fluent-support'));
+        }
     }
 
     /**

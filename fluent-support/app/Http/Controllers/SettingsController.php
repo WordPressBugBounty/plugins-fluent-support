@@ -2,10 +2,15 @@
 
 namespace FluentSupport\App\Http\Controllers;
 
+// Exception messages in this file reach the client as JSON through the framework error handler and are
+// never echoed as HTML. The admin and portal show them as plain text, so escaping would print entities.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Hooks\Handlers\ReCaptchaHandler;
 use FluentSupport\App\Models\MailBox;
 use FluentSupport\App\Models\Meta;
+use FluentSupport\App\Modules\PermissionManager;
 use FluentSupport\App\Modules\Notifications\NotificationService;
 use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\App\Services\Helper;
@@ -149,10 +154,15 @@ class SettingsController extends Controller
             flush_rewrite_rules(false);
         }
 
+        // An existing mailbox may be one the agent is restricted from: send only its id then.
+        if (in_array((int) $newMailBox->id, PermissionManager::getRestrictedMailboxIds(), true)) {
+            $newMailBox->setVisible(['id']);
+        }
+
         return [
             'mailbox'         => $newMailBox,
             'global_settings' => $globalSettings,
-            'mailboxes'       => MailBox::select(['id', 'name', 'settings'])->get(),
+            'mailboxes'       => MailBox::getAccessibleBoxes(),
             'has_fluentform'  => defined('FLUENTFORM')
         ];
     }

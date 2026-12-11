@@ -288,13 +288,12 @@ class FreshDeskTickets extends BaseImporter
     private function getAttachments($attachments)
     {
         try {
-            $wpUploadDir = wp_upload_dir();
             $safeOriginId = (int) $this->originId;
-            $baseDir = $wpUploadDir['basedir'] . '/fluent-support/freshdesk-ticket-' . $safeOriginId . '/';
 
             $formattedAttachments = [];
             foreach ($attachments as $attachment) {
-                $filePath = self::downloadFile($attachment->attachment_url, $baseDir, $attachment->name);
+                [$baseDir, $baseUrl, $storedName] = self::attachmentTarget('freshdesk-ticket-' . $safeOriginId, $attachment->id ?? $attachment->attachment_url, $attachment->name);
+                $filePath = self::downloadFile($attachment->attachment_url, $baseDir, $storedName);
 
                 // Check if downloadFile returned an error
                 if (is_wp_error($filePath) || !$filePath) {
@@ -304,7 +303,7 @@ class FreshDeskTickets extends BaseImporter
                     return new \WP_Error('attachment_download_failed', 'Could not download attachment: ' . $attachment->name);
                 }
 
-                $fileUrl = $wpUploadDir['baseurl'] . '/fluent-support/freshdesk-ticket-' . $safeOriginId . '/' . basename($filePath);
+                $fileUrl = $baseUrl . basename($filePath);
                 $formattedAttachments[] = [
                     'full_url' => $fileUrl,
                     'title' => $attachment->name,

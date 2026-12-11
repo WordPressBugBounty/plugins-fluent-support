@@ -66,7 +66,16 @@ class CustomerPortalHandler
                 return '<div id="fluent_support_client_app" style="text-align: center;"><h3 class="fs_customer_restriction">' . esc_html($invalidPermissionMessage) . '</h3></div>';
             }
 
-            if (!$person) {
+            // An email nobody has checked opens nothing: not even a customer record
+            // is made until the account proves its inbox (EmailClaimService). A
+            // signed ticket link came to that inbox, so it opens its ticket.
+            if (EmailClaimService::isUnverified(get_current_user_id()) && !$this->isSignedTicketView()) {
+                return $this->renderVerifyEmailScreen();
+            }
+
+            // A signed link opens its ticket for an unverified account, but still
+            // makes it no customer record of its own.
+            if (!$person && !EmailClaimService::isUnverified(get_current_user_id())) {
                 $this->maybeCreateCustomer();
             }
 
@@ -136,14 +145,45 @@ class CustomerPortalHandler
             '<strong>' . esc_html($divergence['from']) . '</strong>',
             '<strong>' . esc_html($divergence['to']) . '</strong>'
         );
+        $detail = __('Confirm the new address to move your support messages and bring across any tickets you opened from it. We will email a link to that address.', 'fluent-support');
 
         return $html
             . '<div class="fs_email_claim_notice" style="border: 1px solid #dcdcde; border-left: 4px solid #2271b1; background: #fff; padding: 12px 16px; margin-bottom: 16px;">'
             . '<p style="margin: 0 0 8px;">' . wp_kses($message, ['strong' => []]) . '</p>'
-            . '<p style="margin: 0 0 12px; opacity: .8;">' . esc_html__('Confirm the new address to move your support messages and bring across any tickets you opened from it. We will email a link to that address.', 'fluent-support') . '</p>'
+            . '<p style="margin: 0 0 12px; opacity: .8;">' . esc_html($detail) . '</p>'
             . '<a class="fs_email_claim_button" style="display: inline-block; background: #2271b1; color: #fff; text-decoration: none; padding: 8px 20px; border-radius: 3px;" href="' . esc_url($requestUrl) . '">'
             . esc_html__('Send confirmation email', 'fluent-support')
             . '</a></div>';
+    }
+
+    /**
+     * Shown in place of the portal while the account's email is unverified.
+     *
+     * @return string
+     */
+    protected function renderVerifyEmailScreen()
+    {
+        $user = wp_get_current_user();
+        $requestUrl = EmailClaimService::buildRequestUrl();
+
+        $html = $this->renderEmailClaimResult()
+            . '<div class="fs_email_verify_screen" style="border: 1px solid #dcdcde; border-left: 4px solid #2271b1; background: #fff; padding: 16px 20px; margin-bottom: 16px;">'
+            . '<h3 style="margin: 0 0 8px;">' . esc_html__('Verify your email to open support', 'fluent-support') . '</h3>'
+            . '<p style="margin: 0 0 12px;">' . wp_kses(sprintf(
+                // translators: %s is the account's email address
+                __('We need to confirm that %s is your email address before we show your support tickets.', 'fluent-support'),
+                '<strong>' . esc_html($user ? $user->user_email : '') . '</strong>'
+            ), ['strong' => []]) . '</p>';
+
+        if ($requestUrl) {
+            $html .= '<a class="fs_email_claim_button" style="display: inline-block; background: #2271b1; color: #fff; text-decoration: none; padding: 8px 20px; border-radius: 3px;" href="' . esc_url($requestUrl) . '">'
+                . esc_html__('Send verification email', 'fluent-support')
+                . '</a>';
+        }
+
+        return $html
+            . '<p style="margin: 12px 0 0; opacity: .8;">' . esc_html__('Setting a new password from the link we email you also verifies your address.', 'fluent-support') . '</p>'
+            . '</div>';
     }
 
     /**
@@ -167,14 +207,15 @@ class CustomerPortalHandler
                 __('Confirmation email sent to %s. Open the link in that inbox to finish.', 'fluent-support'),
                 $accountEmail
             ),
-            'confirmed'    => __('Your support email address has been updated.', 'fluent-support'),
+            'confirmed'    => __('Your email address is verified.', 'fluent-support'),
             'throttled'    => __('Too many confirmation emails have been requested for this address. Please try again later.', 'fluent-support'),
             'expired'      => __('That confirmation link has expired. You can request a new one below.', 'fluent-support'),
             'stale'        => __('That confirmation link is no longer valid, usually because it was already used or the address changed again. You can request a new one below.', 'fluent-support'),
             'wrong_account' => __('That confirmation link belongs to a different account. Sign in as that account and open the link again.', 'fluent-support'),
             'conflict'     => __('Another support profile already uses that address, so it cannot be moved automatically. Please contact support.', 'fluent-support'),
             'invalid'      => __('That confirmation link could not be read. You can request a new one below.', 'fluent-support'),
-            'send_failed'  => __('We could not send the confirmation email just now. Please try again in a few minutes.', 'fluent-support')
+            'send_failed'  => __('We could not send the confirmation email just now. Please try again in a few minutes.', 'fluent-support'),
+            'failed'       => __('We could not finish confirming your address just now. Please open the link again in a few minutes.', 'fluent-support')
         ];
 
         if (empty($messages[$result])) {

@@ -40,6 +40,17 @@ class ApiException extends ValidationException
     }
 
     /**
+     * The code tells the apps this 404 is a missing ticket, not a missing route.
+     *
+     * @param string $message
+     * @return static
+     */
+    public static function ticketNotFound($message = '')
+    {
+        return new static($message ?: __('This ticket no longer exists.', 'fluent-support'), 404, ['code' => 'fs_ticket_not_found']);
+    }
+
+    /**
      * @param string $message
      * @return static
      */

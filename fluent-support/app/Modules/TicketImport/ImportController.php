@@ -2,6 +2,10 @@
 
 namespace FluentSupport\App\Modules\TicketImport;
 
+// Exception messages in this file reach the client as JSON through the framework error handler and are
+// never echoed as HTML. The admin and portal show them as plain text, so escaping would print entities.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Http\Controllers\Controller;
 use FluentSupport\App\Modules\TicketImport\Importers\BaseImporter;
@@ -27,9 +31,11 @@ class ImportController extends Controller
         );
 
         return [
-            'stats' => array_map(function ($handler) {
+            'stats'             => array_map(function ($handler) {
                 return BaseImporter::make($handler)->stats();
-            }, $handlers)
+            }, $handlers),
+            // Matches ImportPolicy::deleteSourceTickets(), so the screen only offers what will work.
+            'can_delete_source' => current_user_can('manage_options'),
         ];
     }
 
@@ -55,6 +61,7 @@ class ImportController extends Controller
     /**
      * Delete the source plugin's own tickets after an import (Awesome Support,
      * SupportCandy, JS Help Desk). Does nothing for cloud sources.
+     * Site administrators only: see ImportPolicy::deleteSourceTickets().
      */
     public function deleteSourceTickets(Request $request)
     {

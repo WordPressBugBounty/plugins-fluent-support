@@ -2,6 +2,7 @@
 
 namespace FluentSupport\App\Http\Controllers;
 
+use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\Framework\Http\Request\Request;
 
@@ -41,9 +42,7 @@ class WidgetsController extends Controller
 
             $ticket = Ticket::with('customer')->find($ticketId);
             if (!$ticket) {
-                return $this->sendError([
-                    'message' => __('Ticket not found', 'fluent-support')
-                ]);
+                throw ApiException::ticketNotFound();
             }
 
             $this->ensureCanAccessTicket($ticket);

@@ -2,6 +2,10 @@
 
 namespace FluentSupport\App\Modules\CustomerPortal;
 
+// Exception messages in this file reach the client as JSON through the framework error handler and are
+// never echoed as HTML. The admin and portal show them as plain text, so escaping would print entities.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Hooks\Handlers\ReCaptchaHandler;
 use FluentSupport\App\Http\Controllers\Controller;
@@ -12,6 +16,7 @@ use FluentSupport\App\Models\MailBox;
 use FluentSupport\App\Models\Meta;
 use FluentSupport\App\Models\Product;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Services\DateTime\DateStrings;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\App\Services\Tickets\ResponseService;
@@ -75,7 +80,7 @@ class PortalController extends Controller
 
         foreach ($tickets as $ticket) {
             $ticket->setVisible(PortalService::TICKET_FIELDS);
-            $ticket->human_date = $this->humanDate($ticket->created_at);
+            $ticket->human_date = DateStrings::timeAgo($ticket->created_at);
 
             // A raw fs_conversations row, so it is picked by hand.
             $lastResponse = $ticket->getLastResponse();
@@ -123,7 +128,8 @@ class PortalController extends Controller
         }
 
         // Format the ticket.
-        $ticket->human_date = $this->humanDate($ticket->created_at);
+        $ticket->human_date = DateStrings::timeAgo($ticket->created_at);
+        $ticket->resolved_date = DateStrings::siteDateTime($ticket->resolved_at);
         $ticket->content = Helper::refreshSignedAttachmentUrls($ticket->content, $ticket->id);
         $content = apply_filters('fluent_support/ticket_content_before_render', $ticket->content, $ticket);
         $ticket->content = apply_filters('fluent_support/ticket_content_after_render', links_add_target(make_clickable($content)), $ticket);
@@ -158,7 +164,7 @@ class PortalController extends Controller
                 $response->agent_feedback = $ratings[$response->id];
             }
 
-            $response->human_date = $this->humanDate($response->created_at);
+            $response->human_date = DateStrings::timeAgo($response->created_at);
             $content = apply_filters('fluent_support/response_content_before_render', $contents[$response->id] ?? $response->content, $response, null);
             $response->content = apply_filters('fluent_support/response_content_after_render', links_add_target(make_clickable($content)), $response, null);
 
@@ -190,6 +196,8 @@ class PortalController extends Controller
 
         $customData = $request->get('custom_data', []);
         $customData = is_array($customData) ? map_deep($customData, 'sanitize_text_field') : [];
+        // Only the fields the ticket form shows: admin-only fields are for agents.
+        $customData = Arr::only($customData, array_keys((array) apply_filters('fluent_support/custom_field_labels', [], 'public')));
 
         $this->validateTicketForm($request, $customData);
 
@@ -315,6 +323,7 @@ class PortalController extends Controller
         }
 
         $response = $created['response'];
+        $response->human_date = DateStrings::timeAgo($response->created_at);
         $response->content = Helper::refreshSignedAttachmentUrls($response->content, $ticket->id);
         $response->load(['attachments' => function ($query) {
             $query->where('status', 'active');
@@ -325,10 +334,17 @@ class PortalController extends Controller
             $response->person->setVisible(PortalService::PERSON_FIELDS);
         }
 
+        // A reply hook (a workflow) may have changed the ticket, or deleted it with the reply.
+        $ticket = Ticket::find($ticket->id);
+
+        if (!$ticket) {
+            throw PortalService::notFound();
+        }
+
         return [
             'message'  => __('Reply has been added', 'fluent-support'),
             'response' => $response->setVisible(PortalService::RESPONSE_FIELDS),
-            'ticket'   => self::status(Ticket::find($ticket->id))
+            'ticket'   => self::status($ticket)
         ];
     }
 
@@ -396,6 +412,8 @@ class PortalController extends Controller
             'serial_number' => (int) $ticket->serial_number,
             'status'        => $ticket->status,
             'resolved_at'   => $ticket->resolved_at,
+            // The closed notice prints this one; resolved_at stays as stored for API clients.
+            'resolved_date' => DateStrings::siteDateTime($ticket->resolved_at),
         ];
     }
 
@@ -519,9 +537,4 @@ class PortalController extends Controller
         return trim(html_entity_decode($text, ENT_QUOTES, 'UTF-8'), " \t\n\r\0\x0B\xC2\xA0") !== '';
     }
 
-    private function humanDate($dateTime)
-    {
-        // translators: %s is the time duration (e.g., "2 hours", "3 days")
-        return sprintf(__('%s ago', 'fluent-support'), human_time_diff(strtotime($dateTime), current_time('timestamp')));
-    }
 }

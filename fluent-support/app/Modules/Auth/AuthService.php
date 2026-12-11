@@ -86,7 +86,7 @@ class AuthService
     /**
      * Check $code against the record behind $hash and use it up. Single use: the
      * record is consumed with a compare-and-set, so two parallel requests with the
-     * right code can't both pass. Each wrong guess counts; after 5 the code is dead.
+     * right code can't both pass. Every guess is counted before it is checked.
      *
      * @param string $type
      * @param string $hash
@@ -109,21 +109,28 @@ class AuthService
         // valid_till is written with gmdate(). Parse it as UTC explicitly, since a
         // plugin may have changed the PHP default timezone.
         $validTill = Arr::get($record, 'valid_till', '');
-        if (Arr::get($record, 'used_count', 0) > 5 || ($validTill && strtotime($validTill . ' UTC') < current_time('timestamp'))) {
+        if (Arr::get($record, 'used_count', 0) >= 5 || ($validTill && strtotime($validTill . ' UTC') < current_time('timestamp'))) {
             return 'expired';
         }
 
-        $compareAndSet = function (array $next) use ($type, $hash, $row) {
-            return Meta::where('object_type', $type)->where('key', $hash)->where('value', $row->value)
+        $compareAndSet = function ($from, array $next) use ($type, $hash) {
+            return Meta::where('object_type', $type)->where('key', $hash)->where('value', $from)
                 ->update(['value' => maybe_serialize($next)]);
         };
 
-        if (!wp_check_password((string) $code, (string) Arr::get($record, 'two_fa_code_hash'))) {
-            $compareAndSet(array_merge($record, ['used_count' => Arr::get($record, 'used_count', 0) + 1]));
+        // Count the attempt before the slow password check. A parallel request that
+        // read the same record loses the swap and is refused unchecked, so the guesses
+        // in flight can never outnumber the count.
+        $attempt = array_merge($record, ['used_count' => Arr::get($record, 'used_count', 0) + 1]);
+        if (!$compareAndSet($row->value, $attempt)) {
             return 'wrong';
         }
 
-        if (!$compareAndSet(array_merge($record, ['used_count' => Arr::get($record, 'used_count', 0) + 1, 'status' => 'used']))) {
+        if (!wp_check_password((string) $code, (string) Arr::get($record, 'two_fa_code_hash'))) {
+            return 'wrong';
+        }
+
+        if (!$compareAndSet(maybe_serialize($attempt), array_merge($attempt, ['status' => 'used']))) {
             return 'used';
         }
 
@@ -144,8 +151,11 @@ class AuthService
 
         $p = '<p style="font-family: Arial, sans-serif; font-size: 16px; font-weight: normal; margin: 0; margin-bottom: 16px;">';
 
+        // The visitor types the name, so it must be text in the email, not markup.
+        $firstName = esc_html(sanitize_text_field((string) Arr::get($formData, 'first_name', '')));
+
         // translators: %s is the user's first name
-        $body = $p . sprintf(__('Hello %s,', 'fluent-support'), Arr::get($formData, 'first_name')) . '</p>' .
+        $body = $p . sprintf(__('Hello %s,', 'fluent-support'), $firstName) . '</p>' .
             $p . __('Thank you for registering with us! To complete the setup of your account, please enter the verification code below on the registration page.', 'fluent-support') . '</p>' .
             // translators: %s is the verification code
             $p . '<b>' . sprintf(__('Verification Code: %s', 'fluent-support'), $code) . '</b></p>' .
@@ -341,9 +351,13 @@ class AuthService
             return;
         }
 
+        // Same sanitizing as wp_insert_user(), which rejects an empty or over-50 nicename and drops the whole update.
+        $nicename = sanitize_title(sanitize_user($name, true));
+        $nicename = mb_strlen($nicename) > 50 ? '' : $nicename;
+
         $data = array_filter([
             'ID'            => $userId,
-            'user_nicename' => $name,
+            'user_nicename' => $nicename,
             'display_name'  => $name,
             'first_name'    => $firstName,
             'last_name'     => $lastName,

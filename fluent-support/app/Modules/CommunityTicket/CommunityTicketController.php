@@ -2,6 +2,10 @@
 
 namespace FluentSupport\App\Modules\CommunityTicket;
 
+// Exception messages in this file reach the client as JSON through the framework error handler and are
+// never echoed as HTML. The admin and portal show them as plain text, so escaping would print entities.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Http\Controllers\Controller;
 use FluentSupport\App\Models\Customer;

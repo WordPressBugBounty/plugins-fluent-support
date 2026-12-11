@@ -2,7 +2,9 @@
 namespace FluentSupport\App\Models\Traits;
 
 use Exception;
+use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Services\Helper;
+use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\Framework\Support\Arr;
 
 trait ActivityTrait
@@ -34,6 +36,17 @@ trait ActivityTrait
 
         if ($agentId) {
             $activitiesQuery->where('person_id', $agentId);
+        }
+
+        // Ticket rows follow the ticket list. A workflow run names its ticket only in
+        // its line, so a limited agent gets none. Full access keeps deleted tickets' rows.
+        $access = new AgentTicketAccess();
+        if (!$access->canSeeAllTickets()) {
+            $visibleTickets = $access->applyLogScope(Ticket::select('id'));
+            $activitiesQuery->where('object_type', '!=', 'workflow')->where(function ($query) use ($visibleTickets) {
+                $query->where('object_type', '!=', 'ticket')
+                    ->orWhereIn('object_id', $visibleTickets);
+            });
         }
 
         $activities = $activitiesQuery->paginate();

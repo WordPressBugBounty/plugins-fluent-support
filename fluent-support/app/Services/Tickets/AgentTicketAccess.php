@@ -54,6 +54,17 @@ class AgentTicketAccess
     }
 
     /**
+     * Whether the current user can see every ticket.
+     *
+     * @return bool
+     */
+    public function canSeeAllTickets()
+    {
+        return PermissionManager::getAgentTicketVisibility() === PermissionManager::VISIBILITY_ALL
+            && !$this->getRestrictedMailboxIds();
+    }
+
+    /**
      * The ticket list's scope, for counts that must match it: the visibility hook (add-ons
      * may narrow it, as they narrow the list) and the agent's mailbox restrictions.
      *
@@ -66,6 +77,22 @@ class AgentTicketAccess
         do_action_ref_array('fluent_support/tickets_query_by_permission_ref', [&$query, false]);
 
         return $this->applyMailboxRestrictionScope($query, $agent);
+    }
+
+    /**
+     * The list scope for log rows that name a ticket. A user with no ticket permission
+     * gets no ticket, not even one still assigned to them, as they cannot open it.
+     *
+     * @param object $query
+     * @return object
+     */
+    public function applyLogScope($query)
+    {
+        if (!PermissionManager::canAccessTicketRoutes()) {
+            return $query->where('id', 0);
+        }
+
+        return $this->applyListScope($query);
     }
 
     public function applyVisibilityScope($query, $agent = null)

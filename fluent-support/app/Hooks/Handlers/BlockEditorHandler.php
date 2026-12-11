@@ -67,8 +67,10 @@ class BlockEditorHandler
             $param = "show_logout=yes";
         }
 
-        if ($selectedMailbox = Arr::get($attributes, 'selectedMailbox')) {
-            $param .= " business_box_id='" . esc_attr($selectedMailbox) . "'";
+        // A shortcode attribute is not an HTML context: esc_attr() leaves ] alone, and a ]
+        // would close the tag. The mailbox is an id, so keep only the number.
+        if ($selectedMailbox = absint(Arr::get($attributes, 'selectedMailbox'))) {
+            $param .= ' business_box_id=' . $selectedMailbox;
         }
 
         $param .= " attributes='" . esc_attr( base64_encode( wp_json_encode( $attributes, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) ) ) . "'";

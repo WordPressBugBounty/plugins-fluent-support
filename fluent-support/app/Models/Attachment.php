@@ -9,7 +9,7 @@ class Attachment extends Model
 {
     protected $table = 'fs_attachments';
 
-    protected $hidden = ['full_url', 'file_path'];
+    protected $hidden = ['full_url', 'file_path', 'settings'];
 
     protected $appends = ['secureUrl'];
 

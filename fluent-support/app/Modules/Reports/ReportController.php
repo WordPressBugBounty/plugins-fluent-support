@@ -28,20 +28,17 @@ class ReportController extends Controller
             'customer_id' => $request->getInt('customer_id'),
         ];
 
-        $titles = [
-            'new_tickets'    => __('New Tickets', 'fluent-support'),
-            'active_tickets' => __('Active Tickets', 'fluent-support'),
-            'closed_tickets' => __('Closed Tickets', 'fluent-support'),
-            'responses'      => $filters['agent_id'] ? __('Total Responses', 'fluent-support') : __('Responses', 'fluent-support'),
-            'open_tickets'   => __('Open Tickets', 'fluent-support'),
-        ];
+        return ['overall_reports' => self::overview($from, $to, $filters)];
+    }
 
-        $overall = [];
-        foreach (Reports::overview($from, $to, $filters) as $key => $count) {
-            $overall[$key] = ['title' => $titles[$key], 'key' => $key, 'count' => $count];
-        }
+    /**
+     * The same counts for the current agent only.
+     */
+    public function myStats(Request $request)
+    {
+        list($from, $to) = self::dateRange($request);
 
-        return ['overall_reports' => $overall];
+        return ['overall_reports' => self::overview($from, $to, ['agent_id' => $this->agent()->id])];
     }
 
     public function myClosedChart(Request $request)
@@ -132,6 +129,27 @@ class ReportController extends Controller
         $date = \DateTime::createFromFormat('!Y-m-d', $value);
 
         return $date && $date->format('Y-m-d') === $value ? $value : '';
+    }
+
+    /**
+     * Reports::overview() with a title for each count.
+     */
+    private static function overview($from, $to, array $filters)
+    {
+        $titles = [
+            'new_tickets'    => __('New Tickets', 'fluent-support'),
+            'active_tickets' => __('Active Tickets', 'fluent-support'),
+            'closed_tickets' => __('Closed Tickets', 'fluent-support'),
+            'responses'      => !empty($filters['agent_id']) ? __('Total Responses', 'fluent-support') : __('Responses', 'fluent-support'),
+            'open_tickets'   => __('Open Tickets', 'fluent-support'),
+        ];
+
+        $overall = [];
+        foreach (Reports::overview($from, $to, $filters) as $key => $count) {
+            $overall[$key] = ['title' => $titles[$key], 'key' => $key, 'count' => $count];
+        }
+
+        return $overall;
     }
 
     private function agent()

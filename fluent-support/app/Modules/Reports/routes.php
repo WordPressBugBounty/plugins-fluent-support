@@ -12,7 +12,8 @@ $router->prefix('reports')->withPolicy('ReportPolicy')->group(function ($router)
     $router->get('/stats', [ReportController::class, 'stats']);
 });
 
-$router->prefix('my-reports')->withPolicy('AgentTicketPolicy')->group(function ($router) {
+$router->prefix('my-reports')->withPolicy('MyReportPolicy')->group(function ($router) {
+    $router->get('/stats', [ReportController::class, 'myStats']);
     $router->get('/tickets-resolve-growth', [ReportController::class, 'myClosedChart']);
     $router->get('/response-growth', [ReportController::class, 'myRepliesChart']);
     $router->get('/my-summary', [ReportController::class, 'mySummary']);

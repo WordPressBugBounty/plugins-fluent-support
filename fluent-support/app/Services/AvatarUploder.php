@@ -25,7 +25,7 @@ class AvatarUploder
         $uploadedImage = FileSystem::setSubDir(strtolower($type).'_avatars')->put($file);
 
 
-        if ( !$uploadedImage ) {
+        if ( !$uploadedImage || !empty($uploadedImage[0]['error']) || empty($uploadedImage[0]['url']) ) {
             throw new Exception(esc_html__('Something went wrong while updating the profile picture', 'fluent-support'), 403);
         }
 

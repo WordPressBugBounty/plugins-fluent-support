@@ -73,6 +73,9 @@ class Settings
             if (isset($settings['report_snapshot_retention']) && !in_array($settings['report_snapshot_retention'], ['3', '7', '15'], true)) {
                 $settings['report_snapshot_retention'] = '15';
             }
+            if (isset($settings['date_time_format_source']) && $settings['date_time_format_source'] !== 'wordpress') {
+                $settings['date_time_format_source'] = 'fluent_support';
+            }
             // These keys become user meta on signup, so keep only the offered fields.
             if (isset($settings['custom_registration_form_field'])) {
                 $settings['custom_registration_form_field'] = array_values(array_intersect(
@@ -121,6 +124,7 @@ class Settings
             'max_file_size'         => 2,
             'max_file_upload'       => 3,
             'del_files_on_close'    => 'no',
+            'strip_image_metadata'  => 'yes',
             'enable_admin_bar_summary' => 'no',
             'internal_notifications_enabled' => 'no',
             'enable_draft_mode' => 'no',
@@ -132,6 +136,7 @@ class Settings
             'enable_fluent_booking_integration' => 'no',
             'enable_community_tickets' => 'no',
             'report_snapshot_retention' => '15',
+            'date_time_format_source' => 'fluent_support',
         ];
 
         //Get default/existing settings from database using the key global_business_settings
@@ -274,6 +279,14 @@ class Settings
                 'checkbox_label' => __('Delete all attachments on ticket close', 'fluent-support'),
                 'inline_help'    => __('If you enable this feature, all attachments associated with a ticket will be deleted when the ticket is closed.', 'fluent-support')
             ],
+            'strip_image_metadata' => [
+                'wrapper_class' => '',
+                'type'           => 'inline-checkbox',
+                'true_label'     => 'yes',
+                'false-label'    => 'no',
+                'checkbox_label' => __('Remove location and camera data from uploaded images', 'fluent-support'),
+                'inline_help'    => __('When enabled, GPS location, camera details and other hidden metadata (EXIF, XMP, IPTC) are removed from images uploaded to tickets or received by email, and from profile pictures. Files attached through a form plugin keep their metadata.', 'fluent-support')
+            ],
             'enable_admin_bar_summary' => [
                 'wrapper_class' => '',
                 'type'           => 'inline-checkbox',
@@ -324,6 +337,16 @@ class Settings
                 'checkbox_label' => __('Enable Keyboard Shortcuts', 'fluent-support'),
                 'inline_help'    => __("If you enable this, agents can use keyboard shortcuts for faster actions.", 'fluent-support'),
                 'shortcut_modal' => $this->getKeyboardShortcutModalData()
+            ],
+            'date_time_format_source' => [
+                'wrapper_class' => 'fs_date_format_field',
+                'type'          => 'input-radio',
+                'label'         => __('Date and Time Format', 'fluent-support'),
+                'options'       => [
+                    ['id' => 'wordpress', 'label' => __('WordPress', 'fluent-support')],
+                    ['id' => 'fluent_support', 'label' => __('Fluent Support', 'fluent-support')],
+                ],
+                'inline_help'   => __('The dates and times agents and customers see. WordPress follows the language, date format and time format set in <b>Settings → General</b>. Fluent Support uses its own built-in format.', 'fluent-support')
             ],
             'enable_min_serial_number' => [
                 'wrapper_class'  => '',

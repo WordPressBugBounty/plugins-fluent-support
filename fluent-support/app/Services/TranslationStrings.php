@@ -1077,6 +1077,7 @@ class TranslationStrings
             'Open tickets assigned to the selected agents. The date range does not change this number.' => __('Open tickets assigned to the selected agents. The date range does not change this number.', 'fluent-support'),
             'Open tickets where the customer sent the last reply, and how long they have waited. The date range does not change these numbers.' => __('Open tickets where the customer sent the last reply, and how long they have waited. The date range does not change these numbers.', 'fluent-support'),
             'Open tickets where the customer sent the last reply. The date range does not change this number.' => __('Open tickets where the customer sent the last reply. The date range does not change this number.', 'fluent-support'),
+            'Open tickets with no agent assigned.' => __('Open tickets with no agent assigned.', 'fluent-support'),
             'Open tickets with no agent assigned. The date range does not change this number.' => __('Open tickets with no agent assigned. The date range does not change this number.', 'fluent-support'),
             'Open tickets, but no activity since the start of 2026' => __('Open tickets, but no activity since the start of 2026', 'fluent-support'),
             'Open, closed and unanswered tickets per product' => __('Open, closed and unanswered tickets per product', 'fluent-support'),
@@ -1179,6 +1180,8 @@ class TranslationStrings
             'Purchase one here' => __('Purchase one here', 'fluent-support'),
             'Quick Setup Options' => __('Quick Setup Options', 'fluent-support'),
             'REST API Status' => __('REST API Status', 'fluent-support'),
+            /* translators: %s: number of seconds */
+            'Rate limited by the source. Continuing in %s seconds...' => __('Rate limited by the source. Continuing in %s seconds...', 'fluent-support'),
             'Re-check' => __('Re-check', 'fluent-support'),
             'Re-open' => __('Re-open', 'fluent-support'),
             'Re-run the database migrations? This only creates missing tables and columns. It never deletes data.' => __('Re-run the database migrations? This only creates missing tables and columns. It never deletes data.', 'fluent-support'),
@@ -1229,6 +1232,7 @@ class TranslationStrings
             'Repair Now' => __('Repair Now', 'fluent-support'),
             'Replies' => __('Replies', 'fluent-support'),
             'Replies are saved right away and files are copied to your remote storage a few seconds later.' => __('Replies are saved right away and files are copied to your remote storage a few seconds later.', 'fluent-support'),
+            'Replies you sent today.' => __('Replies you sent today.', 'fluent-support'),
             'Reply' => __('Reply', 'fluent-support'),
             'Reply Title' => __('Reply Title', 'fluent-support'),
             'Reply To Selected Tickets' => __('Reply To Selected Tickets', 'fluent-support'),
@@ -1505,6 +1509,7 @@ class TranslationStrings
             'This report is coming soon.' => __('This report is coming soon.', 'fluent-support'),
             'This site will stop receiving plugin updates until a license is activated again.' => __('This site will stop receiving plugin updates until a license is activated again.', 'fluent-support'),
             'This site\'s wp-config.php' => __('This site\'s wp-config.php', 'fluent-support'),
+            'This ticket no longer exists.' => __('This ticket no longer exists.', 'fluent-support'),
             'This ticket was closed after you scheduled this reply. Check it before it sends.' => __('This ticket was closed after you scheduled this reply. Check it before it sends.', 'fluent-support'),
             /* translators: %s is the name of the person who closed the ticket */
             'This ticket was closed by %s.' => __('This ticket was closed by %s.', 'fluent-support'),
@@ -1573,6 +1578,7 @@ class TranslationStrings
             'Tickets created in the date range whose first agent reply came on the same day.' => __('Tickets created in the date range whose first agent reply came on the same day.', 'fluent-support'),
             'Tickets that are already closed are skipped. Customers get the ticket closed email if it is turned on for the inbox.' => __('Tickets that are already closed are skipped. Customers get the ticket closed email if it is turned on for the inbox.', 'fluent-support'),
             'Tickets that got at least one agent reply in the date range.' => __('Tickets that got at least one agent reply in the date range.', 'fluent-support'),
+            'Tickets you replied to today.' => __('Tickets you replied to today.', 'fluent-support'),
             'Time' => __('Time', 'fluent-support'),
             'Time Logging' => __('Time Logging', 'fluent-support'),
             'Time Range (days)' => __('Time Range (days)', 'fluent-support'),
@@ -1764,8 +1770,11 @@ class TranslationStrings
             /* translators: %s is the subscription status, e.g. "Cancelled" or "Paused" */
             'Your subscription is not active (%s)' => __('Your subscription is not active (%s)', 'fluent-support'),
             'Your support portal is now configured and ready to help your customers.' => __('Your support portal is now configured and ready to help your customers.', 'fluent-support'),
+            'Your tickets closed today.' => __('Your tickets closed today.', 'fluent-support'),
             'Your tickets created in the date range that are still open.' => __('Your tickets created in the date range that are still open.', 'fluent-support'),
             'Your tickets created in the date range that still have the New status.' => __('Your tickets created in the date range that still have the New status.', 'fluent-support'),
+            'Your tickets with the Active status right now.' => __('Your tickets with the Active status right now.', 'fluent-support'),
+            'Your tickets with the New status right now.' => __('Your tickets with the New status right now.', 'fluent-support'),
             'Zendesk Domain' => __('Zendesk Domain', 'fluent-support'),
             'active' => __('Active', 'fluent-support'),
             'active_tickets_by_products' => __('Today\'s Active Tickets By Products', 'fluent-support'),
@@ -1905,6 +1914,7 @@ class TranslationStrings
             'Suggested Articles' => __('Suggested Articles', 'fluent-support'),
             'Support Staff' => __('Support Staff', 'fluent-support'),
             'This ticket is' => __('This ticket is', 'fluent-support'),
+            'This ticket no longer exists or you do not have access to it.' => __('This ticket no longer exists or you do not have access to it.', 'fluent-support'),
             /* translators: %s is the name of the person who closed the ticket */
             'This ticket was closed by %s.' => __('This ticket was closed by %s.', 'fluent-support'),
             /* translators: %1$s is the date the ticket was closed, %2$s the name of the person who closed it */

@@ -5,6 +5,7 @@ namespace FluentSupport\App\Services;
 use FluentSupport\App\Models\Activity;
 use FluentSupport\App\Models\Customer;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Modules\PermissionManager;
 
 class ProfileInfoService
 {
@@ -116,8 +117,29 @@ class ProfileInfoService
             return false;
         }
 
+        // A self-service change nobody checked marks the email unverified, which
+        // closes the customer portal until the account proves it
+        // (EmailClaimService). WordPress's own confirmation link is that proof.
+        // An administrator's change is trusted, as before.
+        $newEmail = isset($userUpdatedData['user_email']) ? wp_unslash($userUpdatedData['user_email']) : '';
+        $oldEmail = is_object($userOldData) && isset($userOldData->user_email) ? wp_unslash($userOldData->user_email) : '';
+        $addressReason = ($newEmail && isset($userOldData->user_email) && !self::isSameEmail($newEmail, $oldEmail))
+            ? self::provenEmailChangeReason($userId, $newEmail)
+            : 'unchanged';
+
         // Match on user_id only, so an account can only rewrite customer rows already linked to it.
         $customers = Customer::where('user_id', $userId)->get();
+
+        if ($addressReason === '') {
+            EmailClaimService::markUnverified($userId, $newEmail);
+        } elseif ($addressReason === 'verified') {
+            // Handled before the name sync below, which may return early. It moves
+            // the account's record to the new email itself.
+            EmailClaimService::confirmFromHook($userId, $newEmail);
+            $customers = Customer::where('user_id', $userId)->get();
+        } elseif ($addressReason === 'administrator') {
+            EmailClaimService::clearUnverified($userId);
+        }
 
         if (!$customers || count($customers) === 0) {
             return false;
@@ -200,11 +222,9 @@ class ProfileInfoService
     }
 
     /**
-     * Whether someone else who can edit this WordPress account is changing its email.
-     * Editing your own account never counts.
-     *
-     * On WooCommerce, shop_manager has edit_user over 'customer' accounts, so it passes
-     * this without any Fluent Support permission. Requiring fst_sensitive_data would close that.
+     * Whether someone else who can edit this WordPress account, and may see customers'
+     * sensitive data in Fluent Support, is changing its email. Editing your own account never counts.
+     * edit_user alone is not enough: WooCommerce's shop_manager holds it over customer accounts.
      *
      * @param int $userId
      * @return bool
@@ -217,7 +237,8 @@ class ProfileInfoService
             return false;
         }
 
-        return current_user_can('edit_user', (int) $userId);
+        return current_user_can('edit_user', (int) $userId)
+            && PermissionManager::currentUserCan('fst_sensitive_data');
     }
 
     /**
@@ -338,10 +359,14 @@ class ProfileInfoService
     }
 
     /**
-     * Link unclaimed customer rows with this email to the new account.
+     * A new account's email is unverified until it proves the inbox, and the
+     * customer portal stays closed until then (EmailClaimService).
      *
-     * Safe at registration because WordPress sends the credentials to that inbox.
-     * A later email change has no such proof, so we don't link then.
+     * WooCommerce (My Account and checkout), the Store API and many other forms
+     * log the registrant in during the same request with no inbox check, so a
+     * registration alone proves nothing. A registration that did prove it (our
+     * signup code, an administrator, WP-CLI) confirms at once: the flag goes and
+     * the account adopts the unlinked customer records on its email.
      *
      * @param int $userId
      * @return void
@@ -354,22 +379,36 @@ class ProfileInfoService
             return;
         }
 
+        EmailClaimService::markUnverified($user->ID, $user->user_email);
+
         /*
-         * Filter whether a newly registered WordPress account adopts unlinked
-         * customer rows that already carry its email address. Sites that let
-         * visitors register with a self-chosen password may want this off.
+         * Filter whether a newly registered WordPress account may adopt the
+         * unlinked customer records on its email at registration. False keeps
+         * them unlinked and the email unverified; later inbox proof (the portal
+         * link, a password reset) still adopts them. To mark your own
+         * registration form as proof of the email, use
+         * fluent_support/registration_email_verified instead.
          *
          * @since v2.4.1
          * @param bool $shouldLink
          * @param \WP_User $user
          */
-        if (!apply_filters('fluent_support/link_customer_on_user_register', true, $user)) {
+        $mayLink = apply_filters('fluent_support/link_customer_on_user_register', true, $user);
+
+        // With verification turned off (fluent_support/require_email_verification),
+        // every registration links at once, as before 2.5.2.
+        if (EmailClaimService::isVerificationRequired() && !EmailClaimService::isRegistrationProven($user)) {
             return;
         }
 
-        Customer::where('email', $user->user_email)
-            ->unclaimed()
-            ->update(['user_id' => $user->ID]);
+        // A proven registration confirms at once, which clears the mark and adopts
+        // the records. If adopting fails, the mark stays and the portal can retry.
+        // With linking turned off, the email is still verified; nothing is adopted.
+        if ($mayLink) {
+            EmailClaimService::confirmFromHook($user->ID, $user->user_email);
+        } else {
+            EmailClaimService::clearUnverified($user->ID);
+        }
     }
 
     /**

@@ -9,8 +9,10 @@ use FluentSupport\App\Models\Attachment;
 use FluentSupport\App\Models\Customer;
 use FluentSupport\App\Models\Person;
 use FluentSupport\App\Models\Ticket;
+use FluentSupport\App\Services\EmailClaimService;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Services\Includes\FileSystem;
+use FluentSupport\App\Services\Includes\UploadService;
 use FluentSupport\Framework\Support\Arr;
 
 abstract class BaseImporter
@@ -188,6 +190,9 @@ abstract class BaseImporter
 
         $data = array_filter(Arr::only($ticketData, $fillables));
 
+        // Counted below from the response rows actually imported, never taken from the source.
+        unset($data['response_count']);
+
         if (!isset($data['content'])) {
             $data['content'] = '';
         }
@@ -277,6 +282,8 @@ abstract class BaseImporter
 
             if (!$replyCreatedAt) {
                 // No time to place it by.
+            } else if ($replyData['conversation_type'] !== 'response') {
+                // Notes and activity lines do not change whose turn it is.
             } else if ($reply['is_customer_reply']) {
                 if ($lastAgentResponseTime && strtotime($lastAgentResponseTime) > strtotime((string) $lastCustomerResponseTime)) {
                     $waitingSince = $replyCreatedAt;
@@ -284,7 +291,7 @@ abstract class BaseImporter
                 if (strtotime((string) $lastCustomerResponseTime) < strtotime($replyCreatedAt)) {
                     $lastCustomerResponseTime = $replyCreatedAt;
                 }
-            } else if ($replyData['conversation_type'] == 'response') {
+            } else {
                 if (!$firstResponseTimestamp) {
                     $firstResponseTimestamp = $replyCreatedAt;
                 }
@@ -314,8 +321,10 @@ abstract class BaseImporter
             'last_agent_response'    => $lastAgentResponseTime ?: $createdTicket->last_agent_response,
             'last_customer_response' => $lastCustomerResponseTime ?: $createdTicket->last_customer_response,
             'waiting_since'          => $waitingSince,
-            'response_count'         => $responseCount
         ]);
+
+        // Kept out of array_filter(): 0 is a real count (only notes after the opening message).
+        $ticketUpdateData['response_count'] = $responseCount;
 
         $createdAt = (string) $createdTicket->created_at;
 
@@ -396,7 +405,7 @@ abstract class BaseImporter
         if (!empty($personData['user_id'])) {
             $user = get_user_by('ID', $personData['user_id']);
         } else if (!empty($personData['email'])) {
-            $user = get_user_by('email', $personData['email']);
+            $user = EmailClaimService::ownerOfEmail($personData['email']);
         }
 
         if (!$user && 'agent' == $type) {
@@ -617,6 +626,30 @@ abstract class BaseImporter
         return $fileName;
     }
 
+    /**
+     * Where one imported attachment is stored, named like a regular upload
+     * (FileSystem::_renameFileName): fluent_support-{hash}___{original name}.
+     *
+     * The hash is keyed by the site's salts (wp_hash) over the source and its
+     * attachment id, so a file URL cannot be guessed, two attachments with the
+     * same name (a private note's and a public reply's) never share a file, and
+     * a re-import finds the file it saved before instead of saving a copy.
+     *
+     * @param string     $ticketFolder e.g. zendesk-ticket-123
+     * @param string|int $sourceId     The source's attachment id; its URL when it has none.
+     * @param string     $fileName     The original file name.
+     * @return array [directory path, base URL, stored file name]; both paths end in a slash.
+     */
+    public static function attachmentTarget($ticketFolder, $sourceId, $fileName)
+    {
+        $folder = FLUENT_SUPPORT_UPLOAD_DIR . '/' . sanitize_file_name($ticketFolder) . '/';
+        $uploads = wp_upload_dir();
+        $hash = md5(wp_hash($ticketFolder . '|' . $sourceId, 'auth'));
+        $storedName = 'fluent_support-' . $hash . '___' . self::sanitizeAttachmentFilename($fileName);
+
+        return [$uploads['basedir'] . '/' . $folder, $uploads['baseurl'] . '/' . $folder, $storedName];
+    }
+
     // Reject anything that isn't a plain https:// hostname resolving to a public,
     // non-reserved IP — blocks loopback, RFC1918, link-local/cloud-metadata
     // (169.254.0.0/16), and raw IP-literal hosts (real vendor tenants are never IPs).
@@ -656,6 +689,9 @@ abstract class BaseImporter
         if (!self::isSafeRemoteUrl($remoteUrl)) {
             return new \WP_Error('import_unsafe_url', __('Attachment URL is not allowed.', 'fluent-support'));
         }
+
+        // Imported files land under uploads/fluent-support like regular uploads; keep the same deny rule.
+        UploadService::ensureProtectedUploadDir();
 
         $baseDir = trailingslashit($baseDir);
 
@@ -737,6 +773,8 @@ abstract class BaseImporter
             @unlink($tmpPath);
             return new \WP_Error('import_filetype_error', __('Attachment file type is not allowed.', 'fluent-support'));
         }
+
+        UploadService::stripImageMetadata($tmpPath);
 
         if (!@rename($tmpPath, $filePath)) {
             @unlink($tmpPath);

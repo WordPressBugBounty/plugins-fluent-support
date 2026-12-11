@@ -27,7 +27,7 @@ class PortalService
         'first_response_time', 'total_close_time', 'last_agent_response', 'last_customer_response',
         'waiting_since', 'resolved_at', 'created_at', 'updated_at',
         // Set by the portal, and the relations it loads.
-        'human_date', 'preview_response', 'custom_fields', 'created_by_agent',
+        'human_date', 'resolved_date', 'preview_response', 'custom_fields', 'created_by_agent',
         'customer', 'agent', 'closed_by_person', 'product', 'attachments',
     ];
 
@@ -198,10 +198,12 @@ class PortalService
     }
 
     /**
+     * One message for a deleted, unknown or someone else's ticket, so it never tells which exist.
+     *
      * @return ApiException 404.
      */
     public static function notFound()
     {
-        return ApiException::notFound(esc_html__('Sorry, You do not have permission to this support ticket', 'fluent-support'));
+        return ApiException::ticketNotFound(esc_html__('This ticket no longer exists or you do not have access to it.', 'fluent-support'));
     }
 }

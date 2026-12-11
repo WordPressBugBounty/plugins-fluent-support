@@ -3,6 +3,7 @@
 namespace FluentSupport\App\Services\Includes;
 
 use FluentSupport\App\Models\Meta;
+use FluentSupport\App\Services\EmailNotification\Settings;
 use FluentSupport\Framework\Support\Arr;
 
 class UploadService
@@ -28,6 +29,40 @@ class UploadService
         }
 
         return new \WP_Error('file_upload_error', __('File upload failed', 'fluent-support'));
+    }
+
+    /**
+     * Remove EXIF (GPS, camera, date), XMP and IPTC from a stored JPEG, PNG, WebP or GIF, without re-encoding it.
+     * On unless the strip_image_metadata business setting is turned off.
+     *
+     * @param string $filePath
+     * @return bool True when the file holds no removable metadata afterwards.
+     */
+    public static function stripImageMetadata($filePath)
+    {
+        $isEnabled = Arr::get((new Settings())->globalBusinessSettings(), 'strip_image_metadata') === 'yes';
+
+        if (!apply_filters('fluent_support/strip_image_metadata', $isEnabled, $filePath)) {
+            return false;
+        }
+
+        return ImageMetaStripper::strip($filePath);
+    }
+
+    /**
+     * wp_handle_upload callback that FileSystem::put() adds around its own uploads.
+     *
+     * @param array $fileinfo
+     * @return array
+     */
+    public static function stripUploadedImage($fileinfo)
+    {
+        $path = Arr::get($fileinfo, 'file_path') ?: Arr::get($fileinfo, 'file');
+        if ($path && empty($fileinfo['error'])) {
+            self::stripImageMetadata($path);
+        }
+
+        return $fileinfo;
     }
 
     /**
@@ -85,9 +120,20 @@ class UploadService
      */
     public function _handleEmailAttachments($file, $ticketId = null, $acceptedMimes = [])
     {
-        $fileContent = $this->requestContent($file['url'], $acceptedMimes, $file['filename']);
+        $fileContent = $this->requestContentResult($file['url'], $acceptedMimes, $file['filename']);
+
+        if (is_wp_error($fileContent)) {
+            $this->reportEmailAttachmentFailure($fileContent, $file, $ticketId);
+            return null;
+        }
 
         if (!$fileContent) {
+            $error = new \WP_Error(
+                'email_attachment_empty_content',
+                __('The attachment download returned no content.', 'fluent-support'),
+                ['stage' => 'download']
+            );
+            $this->reportEmailAttachmentFailure($error, $file, $ticketId);
             return null;
         }
 
@@ -100,6 +146,17 @@ class UploadService
         $fileData = FileSystem::setSubDir($targetFolder)->putAsContent($file['filename'], $fileContent);
 
         if (!$fileData || empty($fileData['file'])) {
+            $message = __('The attachment could not be written to the upload directory.', 'fluent-support');
+            if (is_array($fileData) && !empty($fileData['error'])) {
+                $message = $fileData['error'];
+            }
+
+            $error = new \WP_Error(
+                'email_attachment_write_failed',
+                $message,
+                ['stage' => 'write']
+            );
+            $this->reportEmailAttachmentFailure($error, $file, $ticketId);
             return null;
         }
 
@@ -125,13 +182,42 @@ class UploadService
      */
     public function requestContent($contentUrl, $acceptedMimes = [], $filename = '')
     {
+        $result = $this->requestContentResult($contentUrl, $acceptedMimes, $filename);
+
+        return is_wp_error($result) ? null : $result;
+    }
+
+    /**
+     * @param string $contentUrl
+     * @param array $acceptedMimes accepted mime types for file upload
+     * @param string $filename the attachment's file name, to judge a text/plain file by its extension
+     * @return string|\WP_Error Response body, or an error describing why it could not be fetched.
+     */
+    private function requestContentResult($contentUrl, $acceptedMimes = [], $filename = '')
+    {
         $response = wp_safe_remote_request($contentUrl, [
             'method'  => 'GET',
             'timeout' => 30
         ]);
 
         if (is_wp_error($response)) {
-            return;
+            return new \WP_Error(
+                'email_attachment_download_failed',
+                $response->get_error_message(),
+                ['stage' => 'download']
+            );
+        }
+
+        $responseCode = wp_remote_retrieve_response_code($response);
+        if ($responseCode >= 300) {
+            return new \WP_Error(
+                'email_attachment_http_error',
+                sprintf(
+                    __('The attachment download failed with HTTP status %d.', 'fluent-support'),
+                    $responseCode
+                ),
+                ['stage' => 'download']
+            );
         }
 
         // A text type usually arrives with a charset (`text/markdown; charset=utf-8`).
@@ -144,14 +230,40 @@ class UploadService
         }
 
         if ($acceptedMimes && !in_array($contentType, $acceptedMimes)) {
-            return;
-        }
-
-        if (wp_remote_retrieve_response_code($response) >= 300) {
-            return;
+            return new \WP_Error(
+                'email_attachment_mime_rejected',
+                __('The attachment type is not allowed.', 'fluent-support'),
+                ['stage' => 'validation']
+            );
         }
 
         return wp_remote_retrieve_body($response);
+    }
+
+    /**
+     * Report a failed email attachment without changing the caller's array|null contract.
+     *
+     * @param \WP_Error $error
+     * @param array $file
+     * @param int|null $ticketId
+     * @return void
+     */
+    private function reportEmailAttachmentFailure($error, $file, $ticketId = null)
+    {
+        $errorData = $error->get_error_data();
+        $context = [
+            'ticket_id' => $ticketId ? absint($ticketId) : null,
+            'filename'  => sanitize_file_name((string) Arr::get($file, 'filename', '')),
+            'stage'     => is_array($errorData) ? Arr::get($errorData, 'stage', '') : '',
+        ];
+
+        /**
+         * Fires when an attachment from an incoming email cannot be fetched or stored.
+         *
+         * @param \WP_Error $error Failure code, message and stage.
+         * @param array $context Sanitized filename, ticket ID and failure stage.
+         */
+        do_action('fluent_support/email_attachment_failed', $error, $context);
     }
 
 

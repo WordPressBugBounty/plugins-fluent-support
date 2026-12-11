@@ -15,6 +15,7 @@ use FluentSupport\App\Models\Person;
 use FluentSupport\App\Models\Product;
 use FluentSupport\App\Services\Includes\UploadService;
 use FluentSupport\App\Services\EmailNotification\Settings;
+use FluentSupport\App\Services\Tickets\AgentTicketAccess;
 use FluentSupport\Framework\Support\Arr;
 
 class Helper
@@ -1459,6 +1460,16 @@ class Helper
             $activitiesQuery->where('agent_id', $agentId);
         }
 
+        // Rows follow the ticket list. Full access keeps deleted tickets' rows.
+        $access = new AgentTicketAccess();
+        if (!$access->canSeeAllTickets()) {
+            $visibleTickets = $access->applyLogScope(Ticket::select('id'));
+            $activitiesQuery->where(function ($query) use ($visibleTickets) {
+                $query->whereNull('ticket_id')
+                    ->orWhereIn('ticket_id', $visibleTickets);
+            });
+        }
+
         $activities = $activitiesQuery->paginate($perPage, ['*'], 'page', $page);
 
         $settings = static::getSettings();
@@ -1583,44 +1594,40 @@ class Helper
     /**
      * Count this request against $rateLimitKey and return true if the limit is exceeded.
      *
-     * With a persistent object cache the increment is atomic. Without one it falls
-     * back to a best-effort transient read/write.
+     * Exact sliding window: every request is one row in the options table named with its
+     * timestamp, and the limit applies to the rows from the last $window seconds. A request
+     * writes its row before it counts, so of two parallel requests the later one sees both.
+     * A request over the limit removes its own row, so refused requests don't pile up.
      */
     public static function hitRateLimit($rateLimitKey, $limit, $window = null)
     {
+        global $wpdb;
+
         $window = $window ?: 15 * MINUTE_IN_SECONDS;
-
-        if (wp_using_ext_object_cache()) {
-            $group = 'fs_rate_limit';
-            if (false === wp_cache_get($rateLimitKey, $group)) {
-                wp_cache_add($rateLimitKey, 0, $group, $window);
-            }
-            $attempts = wp_cache_incr($rateLimitKey, 1, $group);
-
-            // Fail closed if the cache couldn't increment.
-            if ($attempts === false) {
-                return true;
-            }
-
-            return $attempts > $limit;
-        }
-
         $now = time();
-        $record = get_transient($rateLimitKey);
+        $prefix = 'fs_rl_' . md5($rateLimitKey) . '_';
+        $rowName = $prefix . wp_generate_password(8, false) . '_' . $now;
+        $timestamp = 'CAST(SUBSTRING_INDEX(option_name, \'_\', -1) AS UNSIGNED)';
 
-        // Keep `<=`: it guarantees the TTL below is at least 1. A TTL of 0 makes
-        // set_transient() never expire, which would lock the limiter forever.
-        if (!is_array($record) || empty($record['expires']) || $record['expires'] <= $now) {
-            $record = ['count' => 0, 'expires' => $now + $window];
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- one row per hit; transients can't count atomically.
+        // Fail closed if the hit couldn't be recorded.
+        if (!$wpdb->query($wpdb->prepare("INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '1', 'no')", $rowName))) {
+            return true;
         }
 
-        $record['count']++;
+        $attempts = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE %s AND {$timestamp} > %d", $wpdb->esc_like($prefix) . '%', $now - $window));
+        $exceeded = $attempts > $limit;
 
-        // Use the time left, not $window. set_transient() resets expiry on every call,
-        // so a full window would let ongoing traffic keep the limiter tripped.
-        set_transient($rateLimitKey, $record, $record['expires'] - $now);
+        if ($exceeded) {
+            $wpdb->delete($wpdb->options, ['option_name' => $rowName]);
+        }
 
-        return $record['count'] > $limit;
+        if (wp_rand(1, 50) === 1) {
+            $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND {$timestamp} <= %d", $wpdb->esc_like('fs_rl_') . '%', $now - $window));
+        }
+        // phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+        return $exceeded;
     }
 
     /** @internal Not called from core controllers — available for Pro/hook usage. */
@@ -2026,19 +2033,31 @@ class Helper
         $message = $e->getMessage() ?: __('Something went wrong. Please try again later.', 'fluent-support');
 
         // Missing records are 404 and an exception thrown with 401/403/404/409
-        // keeps that status; anything else is a 422 as before. The body is the same.
+        // keeps that status; anything else is a 422 as before.
         $status = 422;
         if ($e instanceof \FluentSupport\Framework\Database\Orm\ModelNotFoundException) {
+            if (is_a((string) $e->getModel(), Ticket::class, true)) {
+                throw \FluentSupport\App\Exceptions\ApiException::ticketNotFound();
+            }
+
             $status = 404;
+            // The ORM's own message names the model class.
+            $message = __('The requested item was not found.', 'fluent-support');
         } elseif (in_array((int) $e->getCode(), [401, 403, 404, 409], true)) {
             $status = (int) $e->getCode();
+        }
+
+        // An ApiException keeps its other keys, such as its code.
+        $body = ['message' => $message];
+        if ($e instanceof \FluentSupport\App\Exceptions\ApiException) {
+            $body += $e->errors();
         }
 
         // The message goes out through the framework's JSON error handler, never echoed.
         // phpcs:disable covers the multi-line constructor call.
         // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
         throw new \FluentSupport\Framework\Validator\ValidationException(
-            '', $status, ($e instanceof \Exception ? $e : null), ['message' => $message]
+            '', $status, ($e instanceof \Exception ? $e : null), $body
         );
         // phpcs:enable WordPress.Security.EscapeOutput.ExceptionNotEscaped
     }

@@ -4,6 +4,7 @@ namespace FluentSupport\App\Modules\CustomerPortal;
 
 use FluentSupport\App\Models\Ticket;
 use FluentSupport\App\Modules\PermissionManager;
+use FluentSupport\App\Services\EmailClaimService;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\Framework\Http\Request\Request;
 use FluentSupport\Framework\Foundation\Policy;
@@ -52,6 +53,12 @@ class PortalPolicy extends Policy
             return false;
         }
 
+        // An unverified email opens no customer data (EmailClaimService). Support
+        // staff use these routes from the admin and are never gated.
+        if (EmailClaimService::isUnverified(get_current_user_id()) && !Helper::getCurrentAgent()) {
+            return false;
+        }
+
         /*
          * Filter portal access settings
          *
@@ -86,6 +93,12 @@ class PortalPolicy extends Policy
     public function reopen(Request $request)
     {
         return $this->maybePublicSignedRequest($request);
+    }
+
+    // Same gate as the admin upload route.
+    public function uploadPortalTicketFiles(Request $request)
+    {
+        return $this->uploadTicketFiles($request);
     }
 
     /**
@@ -127,6 +140,7 @@ class PortalPolicy extends Policy
     /**
      * @param \FluentSupport\Framework\Http\Request\Request $request
      * @return Boolean
+     * @throws \FluentSupport\App\Exceptions\ApiException 404 for a signed link that matches no ticket.
      */
     protected function maybePublicSignedRequest($request)
     {
@@ -135,9 +149,16 @@ class PortalPolicy extends Policy
         if ($ticketHash && Helper::isPublicSignedTicketEnabled()) {
             $urlParams = (array) $request->get_url_params();
             $ticketId  = isset($urlParams['ticket_id']) ? (int) $urlParams['ticket_id'] : $request->getSafe('ticket_id', 'intval');
-            return !!Ticket::where('hash', $ticketHash)
+            $matches = Ticket::where('hash', $ticketHash)
                 ->wherePublicIdentifier($ticketId)
-                ->first();
+                ->exists();
+
+            // The link's ticket was deleted, or the link is wrong: refused the same way as in findTicket().
+            if (!$matches && $ticketId) {
+                throw PortalService::notFound();
+            }
+
+            return $matches;
         }
 
         // With signed links off, a hash only comes from a remote portal relaying an

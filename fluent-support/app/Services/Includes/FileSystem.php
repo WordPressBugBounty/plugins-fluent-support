@@ -75,18 +75,27 @@ class FileSystem
 
         $truncate_files = apply_filters('fluent_support/truncate_uploaded_file_names', false);
 
-        foreach ((array)$files as $file) {
-            $filesArray = $file->toArray();
+        // Every browser upload goes through here, so image metadata is stripped in one place.
+        // Priority 1: run before the closures that turn 'file' into a basename, some left over from an earlier put().
+        add_filter('wp_handle_upload', [UploadService::class, 'stripUploadedImage'], 1);
 
-            if ($truncate_files) {
-                $filesArray['name'] = $this->truncateFileName($filesArray['name']);
+        try {
+            foreach ((array)$files as $file) {
+                $filesArray = $file->toArray();
+
+                if ($truncate_files) {
+                    $filesArray['name'] = $this->truncateFileName($filesArray['name']);
+                }
+
+                $extraData = Arr::only($filesArray, ['name', 'size']);
+                add_filter('upload_mimes', [self::class, 'allowTicketMimes']);
+                $uploadsData = \wp_handle_upload($filesArray, $uploadOverrides);
+                remove_filter('upload_mimes', [self::class, 'allowTicketMimes']);
+                $uploadedFiles[] = array_merge($extraData, $uploadsData);
             }
-
-            $extraData = Arr::only($filesArray, ['name', 'size']);
-            add_filter('upload_mimes', [self::class, 'allowTicketMimes']);
-            $uploadsData = \wp_handle_upload($filesArray, $uploadOverrides);
-            remove_filter('upload_mimes', [self::class, 'allowTicketMimes']);
-            $uploadedFiles[] = array_merge($extraData, $uploadsData);
+        } finally {
+            // A caught exception must not leave the strip on for other plugins' uploads later in the request.
+            remove_filter('wp_handle_upload', [UploadService::class, 'stripUploadedImage'], 1);
         }
 
         return $uploadedFiles;
@@ -107,11 +116,29 @@ class FileSystem
 
     public function _putAsContent($fileName, $fileContent)
     {
+        // Random prefix as on regular uploads, so the URL cannot be guessed.
+        $fileName = $this->_renameFileName(['name' => $fileName])['name'];
+
+        // Keep the prefixed name under the 255-byte file name limit; only the base name is cut.
+        if (strlen($fileName) > 240) {
+            $ext = pathinfo($fileName, PATHINFO_EXTENSION);
+            $ext = $ext === '' ? '' : '.' . $ext;
+            // A cut multibyte character is cleaned up by sanitize_file_name() in wp_upload_bits().
+            $base = substr(pathinfo($fileName, PATHINFO_FILENAME), 0, 240 - strlen($ext));
+            $fileName = $base . $ext;
+        }
+
         add_filter('upload_dir', [$this, '_setCustomUploadDir']);
         add_filter('upload_mimes', [self::class, 'allowTicketMimes']);
         $item = wp_upload_bits($fileName, null, $fileContent);
         remove_filter('upload_mimes', [self::class, 'allowTicketMimes']);
         remove_filter('upload_dir', [$this, '_setCustomUploadDir']);
+
+        // wp_upload_bits() has no wp_handle_upload pass, so strip the written file here.
+        if (empty($item['error']) && !empty($item['file'])) {
+            UploadService::stripImageMetadata($item['file']);
+        }
+
         return $item;
     }
 

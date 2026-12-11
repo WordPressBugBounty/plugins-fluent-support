@@ -10,6 +10,7 @@ use FluentSupport\App\Models\Product;
 use FluentSupport\App\Models\TagPivot;
 use FluentSupport\App\Models\TicketTag;
 use FluentSupport\App\Modules\PermissionManager;
+use FluentSupport\App\Services\DateTime\DateStrings;
 use FluentSupport\App\Services\Helper;
 use FluentSupport\App\Modules\Notifications\NotificationService;
 use FluentSupport\App\Services\TranslationStrings;
@@ -231,17 +232,22 @@ class Menu
 
     public function renderApp()
     {
-        $app = App::getInstance();
+        $this->enqueueAssets();
 
-        $assets = $app['url.assets'];
+        do_action('fluent_support/admin_app_loaded', App::getInstance());
+        App::getInstance()->view->render('admin.menu');
+    }
 
-        $allItems = $this->getMenuItems();
-
+    /**
+     * Navbar data for Application.vue: passed as data, never as markup Vue would compile.
+     */
+    protected function getNavData()
+    {
         $secondaryKeys = ['settings'];
-        $menuItems     = [];
+        $menuItems = [];
         $secondaryItems = [];
 
-        foreach ($allItems as $key => $item) {
+        foreach ($this->getMenuItems() as $key => $item) {
             if (in_array($key, $secondaryKeys, true)) {
                 $secondaryItems[] = $item;
             } else {
@@ -260,19 +266,37 @@ class Menu
             ];
         }
 
-        $baseUrl = apply_filters('fluent_support/base_url', admin_url('admin.php?page=fluent-support#/'));
+        $assets = App::getInstance()['url.assets'];
 
-        $this->enqueueAssets();
+        return [
+            'base_url'        => esc_url_raw(apply_filters('fluent_support/base_url', admin_url('admin.php?page=fluent-support#/'))),
+            'logo'            => esc_url_raw($assets . 'images/logo.svg'),
+            'upgrade_logo'    => esc_url_raw($assets . 'images/crown.svg'),
+            'primary_items'   => $this->prepareNavItems($menuItems),
+            'secondary_items' => $this->prepareNavItems($secondaryItems),
+        ];
+    }
 
-        do_action('fluent_support/admin_app_loaded', $app);
-        $app->view->render('admin.menu', [
-            'base_url'       => $baseUrl,
-            'logo'           => $assets . 'images/logo.svg',
-            'upgradeLogo'     => $assets . 'images/crown.svg',
-            'assets'         => $assets,
-            'menuItems'      => $menuItems,
-            'secondaryItems' => isset($secondaryItems) ? $secondaryItems : [],
-        ]);
+    protected function prepareNavItems($items)
+    {
+        $prepared = [];
+
+        foreach ((array) $items as $item) {
+            $navItem = [
+                'key'       => isset($item['key']) ? (string) $item['key'] : '',
+                'label'     => isset($item['label']) ? (string) $item['label'] : '',
+                // Some URLs arrive HTML-escaped (wp_logout_url gives &amp;); Vue binds them raw.
+                'permalink' => isset($item['permalink']) ? esc_url_raw(wp_specialchars_decode($item['permalink'], ENT_QUOTES)) : '',
+            ];
+
+            if (!empty($item['children'])) {
+                $navItem['children'] = $this->prepareNavItems($item['children']);
+            }
+
+            $prepared[] = $navItem;
+        }
+
+        return $prepared;
     }
 
     public function maybeEnqueueAssets()
@@ -457,6 +481,7 @@ JS;
             'internal_notification_settings' => NotificationService::settings(),
             // Site time, like every date the API sends; relative times compare the two.
             'server_time'                => current_time('mysql'),
+            'date_i18n'                  => DateStrings::all(),
             'has_email_parser'           => defined('FLUENTSUPPORTPRO_PLUGIN_VERSION'),
             'ticket_tags'                => $tags,
             'i18n'                       => $i18ns,
@@ -483,6 +508,7 @@ JS;
 
         $appVars['has_pro'] = defined('FLUENTSUPPORTPRO_PLUGIN_VERSION');
         $appVars['version'] = FLUENT_SUPPORT_VERSION;
+        $appVars['nav'] = $this->getNavData();
         // Single source of truth for upgrade CTAs; the SPA only re-points utm_content on this.
         $appVars['upgrade_url'] = Helper::getUpgradeUrl();
         if ($appVars['has_pro']) {

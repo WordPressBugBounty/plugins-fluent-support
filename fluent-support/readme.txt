@@ -2,8 +2,8 @@
 Contributors: techjewel, wpmanageninja, adreastrian
 Tags: wordpress support ticket, Support Ticket, support plugin, helpdesk, customer support plugin
 Requires at least: 5.6
-Tested up to: 7.1
-Stable tag: 2.5.1
+Tested up to: 7.2
+Stable tag: 2.5.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
@@ -286,6 +286,22 @@ No external connections are established, and all processing occurs within your o
 9. All Customers
 
 == Changelog ==
+= 2.5.2 (Date: December 10, 2026) =
+* Added: Date and Time Format setting, so the admin app and reports use your WordPress date format, language and week start
+* Added: Dashboard summary and product tiles open their ticket lists, with an info tip on each tile
+* Added: Personal Reports and My Performance counts (New, Closed, Open, Waiting) open the matching tickets
+* Added: Product filter on the Saved Replies page
+* Added: Customer Portal waits for a verified email before it opens (turn off with the `fluent_support/require_email_verification` filter)
+* Added: Setting to turn off image metadata stripping
+* Improved: Customer Portal dates use one language and follow the site date format
+* Improved: Admin tooltips wrap and stay inside the screen
+* Fixed: Personal Reports crash and Ticket Overview layout on narrow screens
+* Fixed: "Cannot declare class Parsedown" warning when another plugin loads Parsedown
+* Fixed: Emails that repeat an open ticket's body were dropped by email piping (Pro)
+* Fixed: Discord and Slack notifications show customer text as typed and stay within platform limits (Pro)
+* Fixed: WhatsApp replies containing [close] now close the ticket (Pro)
+* Security: Hardening through ongoing audits
+
 = 2.5.1 (Date: November 20, 2026) =
 * Added: Create support tickets from FluentCommunity posts and comments
 * Added: Log a ticket that starts with an internal note, hidden from the customer until the first reply

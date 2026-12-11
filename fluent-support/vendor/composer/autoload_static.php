@@ -12,11 +12,11 @@ class ComposerStaticInitcef8a62a26e2e43e6d3efc5a3d6e4d83
     );
 
     public static $prefixLengthsPsr4 = array (
-        'W' =>
+        'W' => 
         array (
             'WPFluent\\' => 9,
         ),
-        'F' =>
+        'F' => 
         array (
             'FluentSupport\\Framework\\' => 24,
             'FluentSupport\\App\\' => 18,
@@ -24,15 +24,15 @@ class ComposerStaticInitcef8a62a26e2e43e6d3efc5a3d6e4d83
     );
 
     public static $prefixDirsPsr4 = array (
-        'WPFluent\\' =>
+        'WPFluent\\' => 
         array (
             0 => __DIR__ . '/..' . '/wpfluent/framework/src/WPFluent',
         ),
-        'FluentSupport\\Framework\\' =>
+        'FluentSupport\\Framework\\' => 
         array (
             0 => __DIR__ . '/..' . '/wpfluent/framework/src/WPFluent',
         ),
-        'FluentSupport\\App\\' =>
+        'FluentSupport\\App\\' => 
         array (
             0 => __DIR__ . '/../..' . '/app',
         ),
@@ -92,6 +92,7 @@ class ComposerStaticInitcef8a62a26e2e43e6d3efc5a3d6e4d83
         'FluentSupport\\App\\Http\\Policies\\AdminSensitivePolicy' => __DIR__ . '/../..' . '/app/Http/Policies/AdminSensitivePolicy.php',
         'FluentSupport\\App\\Http\\Policies\\AdminSettingsPolicy' => __DIR__ . '/../..' . '/app/Http/Policies/AdminSettingsPolicy.php',
         'FluentSupport\\App\\Http\\Policies\\AgentTicketPolicy' => __DIR__ . '/../..' . '/app/Http/Policies/AgentTicketPolicy.php',
+        'FluentSupport\\App\\Http\\Policies\\MyReportPolicy' => __DIR__ . '/../..' . '/app/Http/Policies/MyReportPolicy.php',
         'FluentSupport\\App\\Http\\Policies\\PortalPolicy' => __DIR__ . '/../..' . '/app/Http/Policies/PortalPolicy.php',
         'FluentSupport\\App\\Http\\Policies\\PublicPolicy' => __DIR__ . '/../..' . '/app/Http/Policies/PublicPolicy.php',
         'FluentSupport\\App\\Http\\Policies\\ReportPolicy' => __DIR__ . '/../..' . '/app/Http/Policies/ReportPolicy.php',
@@ -165,6 +166,7 @@ class ComposerStaticInitcef8a62a26e2e43e6d3efc5a3d6e4d83
         'FluentSupport\\App\\Modules\\SystemTools\\SystemToolsController' => __DIR__ . '/../..' . '/app/Modules/SystemTools/SystemToolsController.php',
         'FluentSupport\\App\\Modules\\SystemTools\\SystemToolsPolicy' => __DIR__ . '/../..' . '/app/Modules/SystemTools/SystemToolsPolicy.php',
         'FluentSupport\\App\\Modules\\TicketImport\\ImportController' => __DIR__ . '/../..' . '/app/Modules/TicketImport/ImportController.php',
+        'FluentSupport\\App\\Modules\\TicketImport\\ImportPolicy' => __DIR__ . '/../..' . '/app/Modules/TicketImport/ImportPolicy.php',
         'FluentSupport\\App\\Modules\\TicketImport\\Importers\\AwesomeSupportTickets' => __DIR__ . '/../..' . '/app/Modules/TicketImport/Importers/AwesomeSupportTickets.php',
         'FluentSupport\\App\\Modules\\TicketImport\\Importers\\BaseImporter' => __DIR__ . '/../..' . '/app/Modules/TicketImport/Importers/BaseImporter.php',
         'FluentSupport\\App\\Modules\\TicketImport\\Importers\\FreshDeskTickets' => __DIR__ . '/../..' . '/app/Modules/TicketImport/Importers/FreshDeskTickets.php',
@@ -177,6 +179,8 @@ class ComposerStaticInitcef8a62a26e2e43e6d3efc5a3d6e4d83
         'FluentSupport\\App\\Services\\Blocks\\BlockHelper' => __DIR__ . '/../..' . '/app/Services/Blocks/BlockHelper.php',
         'FluentSupport\\App\\Services\\Csv\\CsvWriter' => __DIR__ . '/../..' . '/app/Services/Csv/CsvWriter.php',
         'FluentSupport\\App\\Services\\CustomerSearch' => __DIR__ . '/../..' . '/app/Services/CustomerSearch.php',
+        'FluentSupport\\App\\Services\\DateTime\\DateStrings' => __DIR__ . '/../..' . '/app/Services/DateTime/DateStrings.php',
+        'FluentSupport\\App\\Services\\DateTime\\DayjsFormatter' => __DIR__ . '/../..' . '/app/Services/DateTime/DayjsFormatter.php',
         'FluentSupport\\App\\Services\\EmailClaimService' => __DIR__ . '/../..' . '/app/Services/EmailClaimService.php',
         'FluentSupport\\App\\Services\\EmailNotification\\Settings' => __DIR__ . '/../..' . '/app/Services/EmailNotification/Settings.php',
         'FluentSupport\\App\\Services\\Emogrifier' => __DIR__ . '/../..' . '/app/Services/Emogrifier.php',
@@ -185,6 +189,7 @@ class ComposerStaticInitcef8a62a26e2e43e6d3efc5a3d6e4d83
         'FluentSupport\\App\\Services\\Helper' => __DIR__ . '/../..' . '/app/Services/Helper.php',
         'FluentSupport\\App\\Services\\Includes\\CountryNames' => __DIR__ . '/../..' . '/app/Services/Includes/CountryNames.php',
         'FluentSupport\\App\\Services\\Includes\\FileSystem' => __DIR__ . '/../..' . '/app/Services/Includes/FileSystem.php',
+        'FluentSupport\\App\\Services\\Includes\\ImageMetaStripper' => __DIR__ . '/../..' . '/app/Services/Includes/ImageMetaStripper.php',
         'FluentSupport\\App\\Services\\Includes\\UploadService' => __DIR__ . '/../..' . '/app/Services/Includes/UploadService.php',
         'FluentSupport\\App\\Services\\Integrations\\AI\\AIProviderFactory' => __DIR__ . '/../..' . '/app/Services/Integrations/AI/AIProviderFactory.php',
         'FluentSupport\\App\\Services\\Integrations\\AI\\BaseAIProvider' => __DIR__ . '/../..' . '/app/Services/Integrations/AI/BaseAIProvider.php',

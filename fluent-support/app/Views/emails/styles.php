@@ -67,8 +67,19 @@ background: #e1ebee;
 font-family: "Courier 10 Pitch", Courier, monospace;
 font-size: 0.9375rem;
 line-height: 1.6;
+}
+pre {
 max-width: 100%;
 overflow: auto;
 padding: 1.5em;
 white-space: pre-wrap;
+}
+code {
+border-radius: 3px;
+padding: 2px 6px;
+}
+pre code {
+background: none;
+border-radius: 0;
+padding: 0;
 }

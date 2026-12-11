@@ -2,6 +2,10 @@
 
 namespace FluentSupport\App\Services\MailerInbox;
 
+// Exception messages in this file reach the client as JSON through the framework error handler and are
+// never echoed as HTML. The admin and portal show them as plain text, so escaping would print entities.
+// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+
 use FluentSupport\App\Exceptions\ApiException;
 use FluentSupport\App\Models\Agent;
 use FluentSupport\App\Models\MailBox;

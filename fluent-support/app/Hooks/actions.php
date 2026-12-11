@@ -69,9 +69,15 @@ if ( defined( 'WP_CLI' ) && WP_CLI ) {
 
 $app->addAction('profile_update', '\FluentSupport\App\Services\ProfileInfoService@onWPProfileUpdate', 10, 3);
 
-// Registration is the only point that auto-links a customer row to a WP user.
-// An email change alone never claims a row.
+// A new account adopts the unlinked customer rows on its address only with proof
+// that it owns the inbox. Without proof the portal asks it to confirm by email.
 $app->addAction('user_register', '\FluentSupport\App\Services\ProfileInfoService@onWPUserRegister', 10, 1);
+
+// Inbox proof from WordPress, WooCommerce, FluentAuth and the other Fluent plugins.
+add_action('password_reset', ['\FluentSupport\App\Services\EmailClaimService', 'onPasswordReset'], 10, 1);
+add_action('woocommerce_customer_reset_password', ['\FluentSupport\App\Services\EmailClaimService', 'onUserInboxProof'], 10, 1);
+add_action('fluent_auth/email_verified', ['\FluentSupport\App\Services\EmailClaimService', 'onUserInboxProof'], 10, 1);
+add_action('fluent/user_email_verified', ['\FluentSupport\App\Services\EmailClaimService', 'onUserEmailVerified'], 10, 1);
 $app->addAction('wp_ajax_fs_export_agent_report', 'FluentSupport\App\Hooks\Handlers\DataExporter@exportReport');
 
 // Disable LiteSpeed ESI on Fluent Support requests.

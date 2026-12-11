@@ -250,14 +250,28 @@ class ZendeskTickets extends BaseImporter
 
                     $singleTicketUrl = $this->domain . '/api/v2/tickets/' . $ticket->id . '/comments.json?include=attachments,users';
                     $singleTicket = $this->makeRequest($singleTicketUrl);
-                    $this->originId = $ticket->id;
-                    $ticketAttacments  = [];
-                    if (!empty($singleTicket->comments[0]->attachments)) {
-                        $ticketAttacments = $this->getAttachments($singleTicket->comments[0]->attachments);
+                    // Without the first comment there is no way to tell whether the ticket was
+                    // opened with an internal note, so its description cannot be shown to the
+                    // customer. The ticket is skipped, not marked as imported: a later run takes it.
+                    if (empty($singleTicket->comments[0])) {
+                        throw new \Exception('Zendesk returned no comments for ticket ' . intval($ticket->id));
                     }
-
+                    $this->originId = $ticket->id;
                     $subject = is_object($ticket->subject) ? ($ticket->subject->value ?? '') : ($ticket->subject ?? '');
                     $description = is_object($ticket->description) ? ($ticket->description->value ?? '') : ($ticket->description ?? '');
+
+                    // The description is the first comment. When that comment is an
+                    // internal note, the customer never saw it: keep it as a note and
+                    // use the subject as the ticket body.
+                    $openingIsPrivate = isset($singleTicket->comments[0]) && self::isPrivateComment($singleTicket->comments[0]);
+                    if ($openingIsPrivate) {
+                        $description = '<p>' . esc_html($subject) . '</p>';
+                    }
+
+                    $ticketAttacments  = [];
+                    if (!$openingIsPrivate && !empty($singleTicket->comments[0]->attachments)) {
+                        $ticketAttacments = $this->getAttachments($singleTicket->comments[0]->attachments);
+                    }
 
                     $formattedTickets[] = [
                         'title' => sanitize_text_field($subject),
@@ -265,7 +279,7 @@ class ZendeskTickets extends BaseImporter
                         'origin_id' => intval($ticket->id),
                         'source' => sanitize_text_field($this->handler),
                         'customer' => $this->fetchPerson($ticket->requester_id),
-                        'replies' => $this->getReplies($singleTicket),
+                        'replies' => $this->getReplies($singleTicket, !$openingIsPrivate),
                         'status' => $this->getStatus($ticket->status),
                         'client_priority' => $this->getPriority($ticket->priority),
                         'priority' => $this->getPriority($ticket->priority),
@@ -298,14 +312,21 @@ class ZendeskTickets extends BaseImporter
         }
     }
 
-    private function getReplies($replies)
+    /**
+     * @param object $replies   The comments.json answer.
+     * @param bool   $skipFirst The first comment is the ticket body, so not a reply.
+     * @return array
+     */
+    private function getReplies($replies, $skipFirst = true)
     {
-        unset($replies->comments[0]);
+        if ($skipFirst) {
+            unset($replies->comments[0]);
+        }
         $formattedReplies = [];
         foreach ($replies->comments as $reply) {
             $ticketReply = [
                 'content' => wp_kses_post(Helper::decodeNonMarkupEntities($reply->body)),
-                'conversation_type' => 'response',
+                'conversation_type' => self::isPrivateComment($reply) ? 'note' : 'response',
                 'created_at' => $reply->created_at ? $this->siteTime($reply->created_at) : null,
                 'updated_at' => !empty($reply->updated_at) ? $this->siteTime($reply->updated_at) : null,
             ];
@@ -320,6 +341,17 @@ class ZendeskTickets extends BaseImporter
         }
 
         return $formattedReplies;
+    }
+
+    /**
+     * Zendesk marks an internal note with public: false. The customer never saw it.
+     *
+     * @param object $comment
+     * @return bool
+     */
+    public static function isPrivateComment($comment)
+    {
+        return isset($comment->public) && !$comment->public;
     }
 
     private function populatePersonInfo($ticketReply, $reply, $users)
@@ -460,13 +492,12 @@ class ZendeskTickets extends BaseImporter
 
     private function getAttachments($attachments)
     {
-        $wpUploadDir = wp_upload_dir();
         $safeOriginId = (int) $this->originId;
-        $baseDir = $wpUploadDir['basedir'] . '/fluent-support/zendesk-ticket-' . $safeOriginId . '/';
 
         $formattedAttachments = [];
         foreach ($attachments as $attachment) {
-            $filePath = self::downloadFile($attachment->content_url, $baseDir, $attachment->file_name);
+            [$baseDir, $baseUrl, $storedName] = self::attachmentTarget('zendesk-ticket-' . $safeOriginId, $attachment->id ?? $attachment->content_url, $attachment->file_name);
+            $filePath = self::downloadFile($attachment->content_url, $baseDir, $storedName);
 
             // Skip attachments that fail to download/validate rather than aborting the whole ticket;
             // callers of getAttachments() don't check for WP_Error, so never return one here.
@@ -474,7 +505,7 @@ class ZendeskTickets extends BaseImporter
                 continue;
             }
 
-            $fileUrl = $wpUploadDir['baseurl'] . '/fluent-support/zendesk-ticket-' . $safeOriginId . '/' . basename($filePath);
+            $fileUrl = $baseUrl . basename($filePath);
             $formattedAttachments[] = [
                 'full_url' => $fileUrl,
                 'title' => $attachment->file_name,
